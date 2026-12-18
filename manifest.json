@@ -1,0 +1,19 @@
+{
+  "name": "Agenda Multimedia",
+  "short_name": "Agenda",
+  "description": "Agenda personal en modo oscuro conectada a Google Calendar, Google Tasks y Google Sheets.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
