@@ -683,11 +683,6 @@
           toast('Evento eliminado');
           await refreshEventsOnly();
         } catch (err) {
-          lines[lineIndex] = lines[lineIndex].replace(/^(\s*[-*]\s*)\[[ xX]\]/, `$1[${nextChecked ? ' ' : 'x'}]`);
-          note.cuerpo_md = lines.join('\n');
-          const mdEl = document.getElementById('mdViewBody');
-          if (mdEl) { mdEl.innerHTML = renderMarkdown(note.cuerpo_md); bindCheckboxes(note); }
-          renderNotes();
           toast(err.message, true);
         }
       });
@@ -1411,11 +1406,47 @@
       renderActive();
     }
 
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
+    registerServiceWorker();
 
     syncAll(false);
+  }
+
+  // ---------------------------------------------------------------
+  // Service worker y actualización automática
+  // ---------------------------------------------------------------
+  // Cuando se publica una versión nueva (VERSION de sw.js), el SW nuevo
+  // toma el control y la página se recarga UNA vez para usar los archivos
+  // nuevos. No se recarga en la primera instalación (no había SW antes) y,
+  // si hay una ventana abierta o un guardado en curso, espera a que acaben
+  // para no perder lo que se está escribiendo.
+  function isAppBusy() {
+    const backdrop = document.getElementById('modalBackdrop');
+    const modalOpen = backdrop && !backdrop.classList.contains('hidden');
+    return modalOpen || (state.savingCount || 0) > 0;
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      const tryReload = () => {
+        if (isAppBusy()) { setTimeout(tryReload, 1500); return; }
+        location.reload();
+      };
+      tryReload();
+    });
+
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      // Buscar versión nueva al volver a la app (la PWA instalada casi nunca se cierra del todo).
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => {});
   }
 
   document.addEventListener('DOMContentLoaded', init);
