@@ -1058,3 +1058,33 @@ button {
     max-height: 86dvh;
   }
 }
+
+/* --- Estado de guardado (cola de pendientes) --- */
+.sync-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+  flex: none;
+}
+.sync-mark.is-pending { background: #e0a32e; }
+.sync-mark.is-failed { background: #e53935; box-shadow: 0 0 0 3px rgba(229, 57, 53, 0.25); }
+.status-pill.is-error {
+  color: #ff8a80;
+  border-color: rgba(229, 57, 53, 0.6);
+  background: rgba(229, 57, 53, 0.14);
+}
+.status-pill.is-clickable { cursor: pointer; }
+.outbox-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+.outbox-row-main { flex: 1; min-width: 0; }
+.outbox-row-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.outbox-row-state { font-size: 12.5px; color: var(--text-muted, #9a9a9a); margin-top: 2px; overflow-wrap: anywhere; }
+.outbox-row.is-failed .outbox-row-state { color: #ff8a80; }

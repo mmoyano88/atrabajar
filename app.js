@@ -216,27 +216,402 @@
   }
 
   // --- API client (POST text/plain para evitar preflight CORS en GAS) ---
+  // Errores que se pueden reintentar solos (red, tiempo agotado, Google ocupado).
+  const TRANSIENT_RE = /could not obtain lock|lock|timed? ?out|too many|try again|quota|rate limit|temporar|unavailable|backend error|internal error|service invoked|exceeded maximum|server error|service error/i;
+
+  function makeError(message, transient) {
+    const err = new Error(message);
+    err.transient = Boolean(transient);
+    return err;
+  }
+
   async function apiCall(action, payload = {}) {
     if (!state.config.apiUrl || !state.config.token) {
-      throw new Error('Configura la URL y la clave en Ajustes.');
+      throw makeError('Configura la URL y la clave en Ajustes.', false);
     }
-    const res = await fetch(state.config.apiUrl.trim(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        token: state.config.token.trim(),
-        action,
-        payload,
-      }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    let res;
+    try {
+      res = await fetch(state.config.apiUrl.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          token: state.config.token.trim(),
+          action,
+          payload,
+        }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      throw makeError(err && err.name === 'AbortError' ? 'Tiempo de espera agotado.' : 'Sin conexion con el servidor.', true);
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) {
-      throw new Error(`Error HTTP ${res.status}`);
+      throw makeError(`Error HTTP ${res.status}`, res.status >= 500 || res.status === 429);
     }
-    const json = await res.json();
+    let json;
+    try {
+      json = await res.json();
+    } catch (err) {
+      throw makeError('Respuesta no valida del servidor.', true);
+    }
     if (!json.ok) {
-      throw new Error(json.error || 'Error desconocido en Apps Script');
+      const msg = json.error || 'Error desconocido en Apps Script';
+      throw makeError(msg, TRANSIENT_RE.test(msg));
     }
     return json.data;
+  }
+
+  // ===============================================================
+  // COLA DE GUARDADO (outbox)
+  // ===============================================================
+  // Todo lo que se crea, edita o borra pasa por aqui:
+  //  1. El cambio se ve al instante en pantalla (guardado optimista).
+  //  2. Se apunta en esta cola, que vive en el dispositivo (localStorage).
+  //  3. Un unico "cartero" envia las operaciones de una en una, en orden.
+  //  4. Cada alta lleva un request_id: si se reenvia (doble toque, corte de red,
+  //     respuesta perdida) el servidor no la duplica.
+  //  5. Si no hay red o Google tarda, se reintenta solo. Si el servidor la rechaza,
+  //     queda marcada en rojo para reintentar o descartar a mano.
+  const STORAGE_OUTBOX = 'agenda_mm_outbox_v1';
+  const RETRY_DELAYS_MS = [4000, 12000, 30000, 60000, 120000];
+  const CREATE_ACTION = { event: 'createEvent', task: 'createTask', note: 'createNote' };
+  const DELETE_ACTION = { event: 'deleteEvent', task: 'deleteTask', note: 'deleteNote' };
+  const ACTION_LABEL = {
+    createEvent: 'Crear evento', updateEvent: 'Editar evento', deleteEvent: 'Eliminar evento',
+    createTask: 'Crear tarea', updateTask: 'Editar tarea', toggleTask: 'Completar tarea', deleteTask: 'Eliminar tarea',
+    createNote: 'Crear nota', updateNote: 'Editar nota', toggleNoteCheckbox: 'Casilla de nota', deleteNote: 'Eliminar nota',
+  };
+
+  const outbox = {
+    ops: loadJson(STORAGE_OUTBOX, []),
+    inflightOpId: null,
+    runPromise: null,
+    retryTimer: null,
+    retryCount: 0,
+    epoch: 0,            // sube cada vez que una operacion termina o se cancela
+    refreshEvents: false,
+  };
+  if (!Array.isArray(outbox.ops)) outbox.ops = [];
+
+  function clone(obj) { return obj == null ? obj : JSON.parse(JSON.stringify(obj)); }
+  function randomPart() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function newTempId() { return 'tmp_' + randomPart(); }
+  function newRequestId() { return 'r' + randomPart(); }
+  // Mismo formato que valida Code.gs: n_ + 6-32 letras/numeros.
+  function newNoteId() { return 'n_' + (Math.random().toString(36).slice(2) + randomPart()).replace(/[^a-z0-9]/g, '').slice(0, 12); }
+  function isTempId(id) { return String(id || '').indexOf('tmp_') === 0; }
+  function saveOutbox() { saveJson(STORAGE_OUTBOX, outbox.ops); }
+
+  // --- Acceso a las colecciones locales ---
+  function collFor(kind, listId) {
+    if (kind === 'event') { if (!Array.isArray(state.data.events)) state.data.events = []; return state.data.events; }
+    if (kind === 'note') { if (!Array.isArray(state.data.notes)) state.data.notes = []; return state.data.notes; }
+    if (!state.data.tasksByList) state.data.tasksByList = {};
+    if (!Array.isArray(state.data.tasksByList[listId])) state.data.tasksByList[listId] = [];
+    return state.data.tasksByList[listId];
+  }
+  function setColl(kind, listId, arr) {
+    if (kind === 'event') state.data.events = arr;
+    else if (kind === 'note') state.data.notes = arr;
+    else { if (!state.data.tasksByList) state.data.tasksByList = {}; state.data.tasksByList[listId] = arr; }
+  }
+  function sortNotes() {
+    state.data.notes.sort((a, b) => (a.archivada !== b.archivada
+      ? (a.archivada ? 1 : -1)
+      : (a.fijada !== b.fijada ? (a.fijada ? -1 : 1) : String(b.actualizada_en || '').localeCompare(String(a.actualizada_en || '')))));
+  }
+  function putLocal(kind, listId, item) {
+    const arr = collFor(kind, listId);
+    const i = arr.findIndex((x) => x.id === item.id);
+    if (i >= 0) arr[i] = item;
+    else if (kind === 'event') arr.push(item);
+    else arr.unshift(item);
+    if (kind === 'note') sortNotes();
+  }
+  function dropLocal(kind, listId, id) {
+    setColl(kind, listId, collFor(kind, listId).filter((x) => x.id !== id));
+  }
+  function renderKind(kind) {
+    if (kind === 'event') renderAgenda();
+    else if (kind === 'task') renderTasks();
+    else renderNotes();
+  }
+  function applyCheckbox(md, lineIndex, checked) {
+    const lines = String(md || '').split(/\r?\n/);
+    if (lineIndex < 0 || lineIndex >= lines.length) return String(md || '');
+    lines[lineIndex] = lines[lineIndex].replace(/^(\s*[-*]\s*)\[[ xX]\]/, `$1[${checked ? 'x' : ' '}]`);
+    return lines.join('\n');
+  }
+
+  // Puntito junto al titulo: ambar = guardando, rojo = sin guardar.
+  function syncMark(kind, id) {
+    let pending = false;
+    for (const o of outbox.ops) {
+      if (o.kind !== kind || o.itemId !== id) continue;
+      if (o.status === 'failed') return '<span class="sync-mark is-failed" title="Sin guardar"></span>';
+      pending = true;
+    }
+    return pending ? '<span class="sync-mark is-pending" title="Guardando..."></span>' : '';
+  }
+
+  // --- Alta de operaciones (lo que llaman los formularios) ---
+  function enqueue(op) {
+    op.opId = 'op_' + randomPart();
+    op.status = 'pending';
+    op.attempts = 0;
+    op.lastError = '';
+    op.createdAt = Date.now();
+    outbox.ops.push(op);
+    saveOutbox();
+    saveJson(STORAGE_CACHE, state.data);
+    renderKind(op.kind);
+    updateStatus();
+    processOutbox().catch(() => {});
+  }
+
+  function queueCreate(kind, listId, local, payload) {
+    putLocal(kind, listId, local);
+    enqueue({
+      kind, listId, action: CREATE_ACTION[kind], itemId: local.id,
+      payload: clone(payload), local: clone(local), before: null, requestId: newRequestId(),
+    });
+  }
+
+  function queueUpdate(kind, listId, local, before, action, payload) {
+    putLocal(kind, listId, local);
+    enqueue({
+      kind, listId, action, itemId: local.id,
+      payload: clone(payload), local: clone(local), before: clone(before), requestId: '',
+    });
+  }
+
+  function queueDelete(kind, listId, before, payload) {
+    const id = before.id;
+    dropLocal(kind, listId, id);
+    // Si el alta todavia no salio hacia Google, basta con cancelarla (y todo lo suyo).
+    const createOp = outbox.ops.find((o) => o.itemId === id && o.action.indexOf('create') === 0);
+    if (createOp && createOp.opId !== outbox.inflightOpId) {
+      outbox.ops = outbox.ops.filter((o) => o.itemId !== id);
+      outbox.epoch++;
+      saveOutbox();
+      saveJson(STORAGE_CACHE, state.data);
+      renderKind(kind);
+      updateStatus();
+      return;
+    }
+    enqueue({
+      kind, listId, action: DELETE_ACTION[kind], itemId: id,
+      payload: clone(payload), local: null, before: clone(before), requestId: '',
+    });
+  }
+
+  // --- El cartero ---
+  function processOutbox() {
+    if (outbox.runPromise) return outbox.runPromise;
+    outbox.runPromise = runOutbox().finally(() => { outbox.runPromise = null; });
+    return outbox.runPromise;
+  }
+
+  async function runOutbox() {
+    if (state.isDemo || !state.config.apiUrl || !state.config.token) return;
+    clearTimeout(outbox.retryTimer);
+    try {
+      for (;;) {
+        const op = outbox.ops.find((o) => o.status === 'pending');
+        if (!op) break;
+        outbox.inflightOpId = op.opId;
+        op.attempts += 1;
+        updateStatus();
+        let saved;
+        try {
+          saved = await sendOp(op);
+        } catch (err) {
+          outbox.inflightOpId = null;
+          op.lastError = err.message || 'Error';
+          if (err.transient) {            // sin red / Google ocupado: se reintenta solo
+            saveOutbox();
+            scheduleRetry();
+            return;
+          }
+          op.status = 'failed';           // rechazado por el servidor: lo decide el usuario
+          if (op.action.indexOf('delete') === 0 && op.before) putLocal(op.kind, op.listId, clone(op.before));
+          saveOutbox();
+          saveJson(STORAGE_CACHE, state.data);
+          renderKind(op.kind);
+          toast('No se pudo guardar: ' + op.lastError, true);
+          continue;
+        }
+        outbox.inflightOpId = null;
+        finishOp(op, saved);
+      }
+      outbox.retryCount = 0;
+      if (outbox.refreshEvents && !outbox.ops.some((o) => o.kind === 'event')) {
+        outbox.refreshEvents = false;
+        refreshEventsOnly();
+      }
+    } finally {
+      outbox.inflightOpId = null;
+      updateStatus();
+    }
+  }
+
+  function scheduleRetry() {
+    clearTimeout(outbox.retryTimer);
+    const delay = RETRY_DELAYS_MS[Math.min(outbox.retryCount, RETRY_DELAYS_MS.length - 1)];
+    outbox.retryCount += 1;
+    outbox.retryTimer = setTimeout(() => { processOutbox().catch(() => {}); }, delay);
+  }
+
+  async function sendOp(op) {
+    const payload = Object.assign({}, op.payload);
+    if (op.action.indexOf('create') === 0) {
+      payload.request_id = op.requestId;
+      if (op.kind === 'note') payload.id = op.itemId;   // el movil decide el id de la nota
+      else delete payload.id;
+    } else if (isTempId(payload.id)) {
+      throw makeError('Depende de un guardado anterior que no se completo.', false);
+    }
+    return apiCall(op.action, payload);
+  }
+
+  function finishOp(op, saved) {
+    outbox.ops = outbox.ops.filter((o) => o.opId !== op.opId);
+    outbox.epoch++;
+    const { kind, listId } = op;
+    const oldId = op.itemId;
+    const othersForItem = outbox.ops.some((o) => o.itemId === oldId);
+
+    if (op.action.indexOf('create') === 0 && saved && saved.id) {
+      // El servidor puede devolver otro id (Google lo asigna): se reescribe en todo lo que quede en cola.
+      outbox.ops.forEach((o) => {
+        if (o.itemId === oldId) o.itemId = saved.id;
+        if (o.payload && o.payload.id === oldId) o.payload.id = saved.id;
+        if (o.local && o.local.id === oldId) o.local.id = saved.id;
+        if (o.before && o.before.id === oldId) o.before.id = saved.id;
+      });
+      const arr = collFor(kind, listId);
+      const iOld = arr.findIndex((x) => x.id === oldId);
+      const iReal = oldId === saved.id ? -1 : arr.findIndex((x) => x.id === saved.id);
+      if (iOld >= 0) {
+        if (iReal >= 0) {
+          arr.splice(iOld, 1);                              // el servidor ya lo habia traido: sin duplicado
+          if (!othersForItem) arr[arr.findIndex((x) => x.id === saved.id)] = saved;
+        } else if (!othersForItem) {
+          arr[iOld] = saved;
+        } else {
+          arr[iOld].id = saved.id;                          // hay cambios nuevos en cola: se conserva lo local
+        }
+        if (kind === 'note') sortNotes();
+      }
+      if (kind === 'event' && op.payload && op.payload.recurrence) outbox.refreshEvents = true;
+    } else if (op.action.indexOf('delete') !== 0 && saved && saved.id && !othersForItem) {
+      const arr = collFor(kind, listId);
+      const i = arr.findIndex((x) => x.id === saved.id);
+      if (i >= 0) { arr[i] = saved; if (kind === 'note') sortNotes(); }
+    }
+
+    saveOutbox();
+    saveJson(STORAGE_CACHE, state.data);
+    renderKind(kind);
+    updateStatus();
+  }
+
+  // Tras bajar datos nuevos del servidor, se vuelve a poner encima lo que aun no se ha guardado.
+  function applyOpLocal(op) {
+    const { kind, listId, action } = op;
+    if (action.indexOf('delete') === 0) {
+      if (op.status !== 'failed') dropLocal(kind, listId, op.itemId);   // un borrado rechazado deja el elemento a la vista
+      return;
+    }
+    if (action === 'toggleNoteCheckbox') {
+      const n = collFor('note').find((x) => x.id === op.itemId);
+      if (n) n.cuerpo_md = applyCheckbox(n.cuerpo_md, op.payload.lineIndex, op.payload.checked);
+      return;
+    }
+    if (action === 'toggleTask') {
+      const t = collFor('task', listId).find((x) => x.id === op.itemId);
+      if (t) { t.completed = Boolean(op.payload.completed); t.status = t.completed ? 'completed' : 'needsAction'; }
+      return;
+    }
+    if (op.local) putLocal(kind, listId, clone(op.local));
+  }
+  function reapplyOutbox() { outbox.ops.forEach(applyOpLocal); }
+
+  // --- Pendientes: ventana para reintentar o descartar ---
+  function opTitle(op) {
+    const it = op.local || op.before || op.payload || {};
+    return it.title || it.titulo || '(sin titulo)';
+  }
+
+  function discardOp(opId) {
+    const op = outbox.ops.find((o) => o.opId === opId);
+    if (!op) return;
+    if (op.action.indexOf('create') === 0) {
+      dropLocal(op.kind, op.listId, op.itemId);
+      outbox.ops = outbox.ops.filter((o) => o.itemId !== op.itemId);
+    } else {
+      if (op.before) putLocal(op.kind, op.listId, clone(op.before));
+      outbox.ops = outbox.ops.filter((o) => o.opId !== opId);
+    }
+    outbox.epoch++;
+    saveOutbox();
+    saveJson(STORAGE_CACHE, state.data);
+    renderKind(op.kind);
+    updateStatus();
+  }
+
+  function retryFailedOps() {
+    outbox.ops.forEach((o) => {
+      if (o.status !== 'failed') return;
+      o.status = 'pending';
+      o.lastError = '';
+      if (o.action.indexOf('delete') === 0) { dropLocal(o.kind, o.listId, o.itemId); renderKind(o.kind); }
+    });
+    outbox.retryCount = 0;
+    saveOutbox();
+    saveJson(STORAGE_CACHE, state.data);
+    updateStatus();
+    processOutbox().catch(() => {});
+  }
+
+  function openOutboxModal() {
+    if (!outbox.ops.length) return;
+    const rows = outbox.ops.map((o) => {
+      const state2 = o.status === 'failed' ? `Sin guardar: ${esc(o.lastError || 'error')}` : (o.opId === outbox.inflightOpId ? 'Guardando...' : 'En espera');
+      return `
+        <div class="outbox-row ${o.status === 'failed' ? 'is-failed' : ''}">
+          <div class="outbox-row-main">
+            <div class="outbox-row-title">${esc(ACTION_LABEL[o.action] || o.action)} · ${esc(opTitle(o))}</div>
+            <div class="outbox-row-state">${state2}</div>
+          </div>
+          <button class="btn-secondary" data-discard-op="${esc(o.opId)}">Descartar</button>
+        </div>`;
+    }).join('');
+    const hasFailed = outbox.ops.some((o) => o.status === 'failed');
+    openModal(`
+      <div class="sheet-header">
+        <h2 class="sheet-title">Cambios sin guardar</h2>
+        <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
+      </div>
+      <div class="sheet-body">
+        <p class="helper-note">Se guardan solos cuando hay conexion. Descartar deshace ese cambio en este dispositivo.</p>
+        ${rows}
+      </div>
+      <div class="sheet-footer">
+        <div></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn-secondary" data-close-modal>Cerrar</button>
+          ${hasFailed ? '<button class="btn-primary" id="btnRetryOps">Reintentar</button>' : ''}
+        </div>
+      </div>`);
+    document.querySelectorAll('[data-discard-op]').forEach((b) => {
+      b.addEventListener('click', () => { discardOp(b.dataset.discardOp); closeModal(); if (outbox.ops.length) openOutboxModal(); });
+    });
+    const retry = document.getElementById('btnRetryOps');
+    if (retry) retry.addEventListener('click', () => { retryFailedOps(); closeModal(); });
   }
 
   // --- Sincronizacion ---
@@ -253,11 +628,22 @@
     state.isSyncing = true;
     updateStatus();
     try {
+      // Lo pendiente de guardar sale primero (si hay conexion).
+      if (outbox.ops.some((o) => o.status === 'pending')) await processOutbox();
+      const epoch = outbox.epoch;
       const data = await apiCall('bootstrap', {
         startDate: state.rangeStart,
         endDate: state.rangeEnd,
       });
+      // Si mientras tanto se guardo algo, estos datos pueden estar desfasados: se descartan y se repite.
+      if (epoch !== outbox.epoch || outbox.inflightOpId) {
+        state._syncRetries = (state._syncRetries || 0) + 1;
+        if (state._syncRetries <= 2) setTimeout(() => syncAll(false), 800);
+        return;
+      }
+      state._syncRetries = 0;
       state.data = data;
+      reapplyOutbox();
       const realIds = new Set(data.calendars.map((c) => c.id));
       const hasValidSaved = Array.isArray(state.visibleCalIds) && state.visibleCalIds.some((id) => realIds.has(id));
       if (!hasValidSaved) {
@@ -301,11 +687,19 @@
     state.isSyncing = true;
     updateStatus();
     try {
+      const epoch = outbox.epoch;
       const events = await apiCall('listEvents', {
         startDate: state.rangeStart,
         endDate: state.rangeEnd,
       });
+      if (epoch !== outbox.epoch || outbox.inflightOpId) {
+        state._evRetries = (state._evRetries || 0) + 1;
+        if (state._evRetries <= 2) setTimeout(refreshEventsOnly, 800);
+        return;
+      }
+      state._evRetries = 0;
       state.data.events = events;
+      outbox.ops.filter((o) => o.kind === 'event').forEach(applyOpLocal);
       saveJson(STORAGE_CACHE, state.data);
       renderAgenda();
     } catch (err) {
@@ -319,9 +713,21 @@
   function updateStatus() {
     const pill = document.getElementById('statusPill');
     pill.className = 'status-pill';
+    const failed = outbox.ops.filter((o) => o.status === 'failed').length;
+    const queued = outbox.ops.length - failed;
+    pill.classList.toggle('is-clickable', outbox.ops.length > 0);
     if (state.isDemo) {
       pill.textContent = 'Modo demo';
       pill.classList.add('is-demo');
+    } else if (failed) {
+      pill.textContent = failed === 1 ? '1 sin guardar' : `${failed} sin guardar`;
+      pill.classList.add('is-error');
+    } else if (outbox.inflightOpId) {
+      pill.textContent = 'Guardando...';
+      pill.classList.add('is-syncing');
+    } else if (queued) {
+      pill.textContent = queued === 1 ? '1 pendiente' : `${queued} pendientes`;
+      pill.classList.add('is-syncing');
     } else if (state.isSyncing) {
       pill.textContent = 'Sincronizando...';
       pill.classList.add('is-syncing');
@@ -412,7 +818,7 @@
           return `
             <button class="event-card" style="--ev-color:${esc(ev.displayColor || ev.calendarColor || '#e53935')}" data-event-id="${esc(ev.id)}">
               <div class="event-top">
-                <span class="event-title">${esc(ev.title)}${multiChip}</span>
+                <span class="event-title">${esc(ev.title)}${multiChip}${syncMark('event', ev.id)}</span>
                 <span class="event-time">${esc(timeStr)}</span>
               </div>
               ${ev.location ? `<div class="event-meta"><span>📍 ${esc(ev.location)}</span></div>` : ''}
@@ -614,9 +1020,12 @@
       });
     });
 
-    document.getElementById('btnSaveEv').addEventListener('click', async () => {
+    document.getElementById('btnSaveEv').addEventListener('click', (clickEvent) => {
+      const saveBtn = clickEvent.currentTarget;
+      if (saveBtn.disabled) return;
       const title = document.getElementById('evTitle').value.trim();
       if (!title) { toast('Escribe un titulo.', true); return; }
+      saveBtn.disabled = true;   // bloqueado en el primer toque: un segundo toque no puede entrar
       const remChoice = document.getElementById('evReminder').value;
       const payload = {
         id: ev.id || undefined,
@@ -657,14 +1066,26 @@
         return;
       }
 
-      try {
-        await apiCall(isEdit ? 'updateEvent' : 'createEvent', payload);
-        closeModal();
-        toast(isEdit ? 'Evento actualizado' : 'Evento creado');
-        await refreshEventsOnly();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      // Guardado optimista: se ve ya en la agenda y se envia a Google en segundo plano.
+      const target = (state.data.calendars || []).find((c) => c.isTarget);
+      const col = colors.find((c) => c.id === payload.colorId);
+      const current = isEdit ? (state.data.events || []).find((x) => x.id === ev.id) : null;
+      const base = current || ev;
+      const fields = Object.assign({}, payload);
+      delete fields.recurrence;
+      delete fields.id;
+      const local = Object.assign({}, base, fields, {
+        id: isEdit ? ev.id : newTempId(),
+        calendarId: base.calendarId || (target && target.id) || '',
+        calendarName: base.calendarName || (target && target.name) || 'Multimedia',
+        calendarColor: base.calendarColor || (target && target.color) || '#e53935',
+        displayColor: col ? col.hex : (base.calendarColor || (target && target.color) || '#e53935'),
+        isTarget: true,
+        canEdit: true,
+      });
+      if (isEdit) queueUpdate('event', null, local, current || ev, 'updateEvent', payload);
+      else queueCreate('event', null, local, payload);
+      closeModal();
     });
 
     if (isEdit) {
@@ -677,14 +1098,9 @@
           toast('Eliminado (modo demo)');
           return;
         }
-        try {
-          await apiCall('deleteEvent', { id: ev.id });
-          closeModal();
-          toast('Evento eliminado');
-          await refreshEventsOnly();
-        } catch (err) {
-          toast(err.message, true);
-        }
+        const current = (state.data.events || []).find((x) => x.id === ev.id) || ev;
+        queueDelete('event', null, clone(current), { id: ev.id });
+        closeModal();
       });
     }
   }
@@ -758,7 +1174,7 @@
           ${t.completed ? '✓' : ''}
         </button>
         <button class="task-body" data-edit-task="${esc(t.id)}">
-          <div class="task-title">${esc(t.title)}</div>
+          <div class="task-title">${esc(t.title)}${syncMark('task', t.id)}</div>
           <div class="task-meta">
             ${t.due ? `<span class="${!t.completed && t.due < today ? 'task-due-overdue' : ''}">${t.due === today ? 'Hoy' : esc(formatDayPretty(t.due))}</span>` : ''}
             ${t.notes ? `<span>${esc(t.notes.slice(0, 60))}</span>` : ''}
@@ -808,24 +1224,23 @@
     });
   }
 
-  async function toggleTask(taskId) {
+  function toggleTask(taskId) {
     const listId = state.selectedTaskListId;
     const arr = state.data.tasksByList[listId] || [];
     const target = arr.find((t) => t.id === taskId);
     if (!target) return;
     const nextVal = !target.completed;
-    target.completed = nextVal;
-    renderTasks();
 
-    if (state.isDemo) return;
-    try {
-      await apiCall('toggleTask', { id: taskId, taskListId: listId, completed: nextVal });
-      saveJson(STORAGE_CACHE, state.data);
-    } catch (err) {
-      target.completed = !nextVal;
+    if (state.isDemo) {
+      target.completed = nextVal;
       renderTasks();
-      toast(err.message, true);
+      return;
     }
+    // Se marca al instante y se guarda en segundo plano.
+    const before = clone(target);
+    target.completed = nextVal;
+    target.status = nextVal ? 'completed' : 'needsAction';
+    queueUpdate('task', listId, target, before, 'toggleTask', { id: taskId, taskListId: listId, completed: nextVal });
   }
 
   function openTaskModal(existing = null) {
@@ -861,9 +1276,12 @@
       </div>
     `);
 
-    document.getElementById('btnSaveTask').addEventListener('click', async () => {
+    document.getElementById('btnSaveTask').addEventListener('click', (clickEvent) => {
+      const saveBtn = clickEvent.currentTarget;
+      if (saveBtn.disabled) return;
       const title = document.getElementById('tkTitle').value.trim();
       if (!title) { toast('Escribe un titulo.', true); return; }
+      saveBtn.disabled = true;   // bloqueado en el primer toque
       const payload = {
         id: isEdit ? task.id : undefined,
         taskListId: listId,
@@ -883,17 +1301,19 @@
         toast('Guardado (modo demo)');
         return;
       }
-      try {
-        const saved = await apiCall(isEdit ? 'updateTask' : 'createTask', payload);
-        const list = state.data.tasksByList[listId] || [];
-        state.data.tasksByList[listId] = isEdit ? list.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...list];
-        saveJson(STORAGE_CACHE, state.data);
-        closeModal();
-        renderTasks();
-        toast(isEdit ? 'Tarea actualizada' : 'Tarea creada');
-      } catch (err) {
-        toast(err.message, true);
+      // Guardado optimista: aparece ya en la lista y se envia a Google en segundo plano.
+      const current = isEdit ? (state.data.tasksByList[listId] || []).find((x) => x.id === task.id) : null;
+      if (isEdit) {
+        const local = Object.assign({}, current || task, { title, due: payload.due, notes: payload.notes });
+        queueUpdate('task', listId, local, current || task, 'updateTask', payload);
+      } else {
+        const local = {
+          id: newTempId(), taskListId: listId, title, notes: payload.notes, due: payload.due,
+          status: 'needsAction', completed: false, completedAt: '', parent: '', position: '', updated: '',
+        };
+        queueCreate('task', listId, local, payload);
       }
+      closeModal();
     });
 
     if (isEdit) {
@@ -905,16 +1325,9 @@
           renderTasks();
           return;
         }
-        try {
-          await apiCall('deleteTask', { id: task.id, taskListId: listId });
-          state.data.tasksByList[listId] = (state.data.tasksByList[listId] || []).filter((x) => x.id !== task.id);
-          saveJson(STORAGE_CACHE, state.data);
-          closeModal();
-          renderTasks();
-          toast('Tarea eliminada');
-        } catch (err) {
-          toast(err.message, true);
-        }
+        const current = (state.data.tasksByList[listId] || []).find((x) => x.id === task.id) || task;
+        queueDelete('task', listId, clone(current), { id: task.id, taskListId: listId });
+        closeModal();
       });
     }
   }
@@ -1043,7 +1456,7 @@
           <span class="note-emoji">${esc(n.icono || '📝')}</span>
           <div class="note-card-main">
             <div class="note-card-title-row">
-              <span class="note-card-title">${esc(n.titulo || 'Sin titulo')}</span>
+              <span class="note-card-title">${esc(n.titulo || 'Sin titulo')}${syncMark('note', n.id)}</span>
               ${n.fijada ? '<span class="pin-mark">Fijada</span>' : ''}
             </div>
             ${n.subtitulo ? `<div class="note-card-sub">${esc(n.subtitulo)}</div>` : ''}
@@ -1092,24 +1505,18 @@
 
   function bindCheckboxes(note) {
     document.querySelectorAll('#mdViewBody [data-md-line]').forEach((row) => {
-      row.addEventListener('click', async () => {
+      row.addEventListener('click', () => {
+        // La nota en pantalla puede haberse renovado tras sincronizar: se busca la vigente por su id.
+        const cur = (state.data.notes || []).find((n) => n.id === note.id) || note;
         const lineIndex = Number(row.dataset.mdLine);
         const nextChecked = row.dataset.mdChecked !== '1';
-        const lines = note.cuerpo_md.split(/\r?\n/);
-        lines[lineIndex] = lines[lineIndex].replace(/^(\s*[-*]\s*)\[[ xX]\]/, `$1[${nextChecked ? 'x' : ' '}]`);
-        note.cuerpo_md = lines.join('\n');
-        document.getElementById('mdViewBody').innerHTML = renderMarkdown(note.cuerpo_md);
-        bindCheckboxes(note);
-        renderNotes();
-
-        if (state.isDemo) return;
-        try {
-          const updated = await apiCall('toggleNoteCheckbox', { id: note.id, lineIndex, checked: nextChecked });
-          state.data.notes = state.data.notes.map((n) => (n.id === updated.id ? updated : n));
-          saveJson(STORAGE_CACHE, state.data);
-        } catch (err) {
-          toast(err.message, true);
-        }
+        const before = clone(cur);
+        cur.cuerpo_md = applyCheckbox(cur.cuerpo_md, lineIndex, nextChecked);
+        document.getElementById('mdViewBody').innerHTML = renderMarkdown(cur.cuerpo_md);
+        bindCheckboxes(cur);
+        if (state.isDemo) { renderNotes(); return; }
+        // Se marca al instante y se guarda en segundo plano.
+        queueUpdate('note', null, cur, before, 'toggleNoteCheckbox', { id: cur.id, lineIndex, checked: nextChecked });
       });
     });
   }
@@ -1209,7 +1616,10 @@
       });
     });
 
-    document.getElementById('btnSaveNote').addEventListener('click', async () => {
+    document.getElementById('btnSaveNote').addEventListener('click', (clickEvent) => {
+      const saveBtn = clickEvent.currentTarget;
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;   // bloqueado en el primer toque: no se pueden crear dos notas
       const payload = {
         id: isEdit ? note.id : undefined,
         icono: document.getElementById('ntEmoji').value.trim() || '📝',
@@ -1232,17 +1642,18 @@
         toast('Guardado (modo demo)');
         return;
       }
-      try {
-        const saved = await apiCall(isEdit ? 'updateNote' : 'createNote', payload);
-        state.data.notes = isEdit ? state.data.notes.map((n) => (n.id === saved.id ? saved : n)) : [saved, ...state.data.notes];
-        state.data.notes.sort((a, b) => (a.archivada !== b.archivada ? (a.archivada ? 1 : -1) : (a.fijada !== b.fijada ? (a.fijada ? -1 : 1) : b.actualizada_en.localeCompare(a.actualizada_en))));
-        saveJson(STORAGE_CACHE, state.data);
-        closeModal();
-        renderNotes();
-        toast(isEdit ? 'Nota actualizada' : 'Nota creada');
-      } catch (err) {
-        toast(err.message, true);
-      }
+      // Guardado optimista: la nota aparece ya y se envia a Google Sheets en segundo plano.
+      const current = isEdit ? (state.data.notes || []).find((n) => n.id === note.id) : null;
+      const now = new Date().toISOString();
+      const local = Object.assign({}, current || note, payload, {
+        id: isEdit ? note.id : newNoteId(),
+        etiquetas: String(payload.etiquetas).split(',').map((t) => t.trim()).filter(Boolean),
+        actualizada_en: now,
+        creada_en: isEdit ? ((current || note).creada_en || now) : now,
+      });
+      if (isEdit) queueUpdate('note', null, local, current || note, 'updateNote', payload);
+      else queueCreate('note', null, local, payload);
+      closeModal();
     });
 
     if (isEdit) {
@@ -1254,16 +1665,9 @@
           renderNotes();
           return;
         }
-        try {
-          await apiCall('deleteNote', { id: note.id });
-          state.data.notes = state.data.notes.filter((n) => n.id !== note.id);
-          saveJson(STORAGE_CACHE, state.data);
-          closeModal();
-          renderNotes();
-          toast('Nota eliminada');
-        } catch (err) {
-          toast(err.message, true);
-        }
+        const current = (state.data.notes || []).find((n) => n.id === note.id) || note;
+        queueDelete('note', null, clone(current), { id: note.id });
+        closeModal();
       });
     }
   }
@@ -1396,6 +1800,18 @@
       if (e.target.id === 'modalBackdrop') closeModal();
     });
 
+    // Pastilla de estado: si hay cambios pendientes o sin guardar, al tocarla se ven y se pueden reintentar o descartar.
+    document.getElementById('statusPill').addEventListener('click', () => {
+      if (outbox.ops.length && !isAppBusy()) openOutboxModal();
+    });
+    // Al volver la conexion o la app, se reintenta lo pendiente.
+    window.addEventListener('online', () => { outbox.retryCount = 0; processOutbox().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && outbox.ops.some((o) => o.status === 'pending')) {
+        processOutbox().catch(() => {});
+      }
+    });
+
     // Carga instantanea desde cache local (si existe) y sincroniza detras.
     const cached = loadJson(STORAGE_CACHE, null);
     if (cached && state.config.apiUrl && state.config.token) {
@@ -1422,7 +1838,8 @@
   function isAppBusy() {
     const backdrop = document.getElementById('modalBackdrop');
     const modalOpen = backdrop && !backdrop.classList.contains('hidden');
-    return modalOpen || (state.savingCount || 0) > 0;
+    // Con la cola persistente un guardado pendiente no se pierde al recargar; solo se espera si hay una peticion en vuelo.
+    return modalOpen || Boolean(outbox.inflightOpId);
   }
 
   function registerServiceWorker() {
