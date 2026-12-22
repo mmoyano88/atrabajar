@@ -1156,3 +1156,26 @@ button:focus-visible { outline:2px solid #ff6b66; outline-offset:2px; }
 .task-item { border-left:1px solid #303038; }
 .task-item .task-check:not(.is-checked), .day-task .task-check { border:2px solid var(--list); }
 .list-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; vertical-align:middle; }
+
+/* v9 */
+.week-strip { position:sticky; top:calc(var(--header-h) + env(safe-area-inset-top)); z-index:15; display:flex; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; background:var(--bg); margin:-10px -12px 6px; padding:6px 12px; height:70px; }
+.week-day { flex:0 0 calc(100% / 7); display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:12px; scroll-snap-align:start; }
+.week-day span { font-size:11px; color:#a6a6af; }
+.week-day b { font-size:16px; }
+.week-day i { width:5px; height:5px; border-radius:50%; }
+.week-day i.has { background:#8a8a93; }
+.week-day.is-today { box-shadow:inset 0 0 0 1.5px rgba(229,57,53,.6); }
+.day-block { scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top) + 76px); }
+.day-block.is-free { padding:6px 10px; }
+.day-block.is-free .day-date { font-size:15px; color:#a6a6af; }
+.day-free { font-size:12.5px; color:var(--text-dim); }
+.quick-task { position:fixed; left:16px; right:88px; bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 20px); z-index:24; }
+.quick-task input { width:100%; height:52px; border-radius:26px; border:1px solid #3a3a43; background:#17171a; padding:0 20px; outline:none; }
+.quick-task input:focus { border-color:var(--accent); }
+.note-preview { font-size:13px; color:#a6a6af; margin-top:4px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+@media (min-width:900px) {
+  #viewTasks, #viewNotes { max-width:860px; margin:0 auto; }
+  .notes-grid, .task-list { display:flex; flex-direction:column; }
+  .week-strip { margin:-18px 0 6px; padding:6px 0; }
+  .quick-task { left:calc(96px + 28px); right:110px; max-width:700px; margin:0 auto; bottom:30px; }
+}

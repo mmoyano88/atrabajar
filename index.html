@@ -36,6 +36,7 @@
   <main class="app-main">
     <!-- AGENDA -->
     <section class="view-panel is-active" id="viewAgenda">
+      <div class="week-strip" id="weekStrip"></div>
       <div class="range-bar">
         <button class="btn-ghost-sm" id="btnLoadEarlier">Cargar dias anteriores</button>
       </div>
@@ -49,6 +50,7 @@
     <section class="view-panel" id="viewTasks">
       <div class="chip-row" id="taskListChips"></div>
       <div id="tasksContainer"></div>
+      <form class="quick-task" id="quickTask"><input id="quickTaskInput" type="text" placeholder="Añadir tarea…" aria-label="Añadir tarea" enterkeyhint="send" autocomplete="off" /></form>
     </section>
 
     <!-- NOTAS -->
@@ -58,6 +60,7 @@
         <button class="btn-secondary" id="btnTags">Etiquetas</button>
         <button class="btn-secondary" id="btnToggleArchived" title="Mostrar archivadas">Archivadas</button>
       </div>
+      <div class="chip-row" id="noteTagChips"></div>
       <div class="notes-grid" id="notesContainer"></div>
     </section>
   </main>

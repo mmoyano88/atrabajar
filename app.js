@@ -844,6 +844,17 @@
       const tasksHtml = dayTasks.map((t) => `<div class="day-task" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
       const alt = Math.abs(daysBetween('2026-01-01', d)) % 2 ? 'is-alt' : '';
 
+      if (isEmpty) {
+        parts.push(`
+          <div class="day-block is-free ${alt} ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}" id="day-${d}">
+            <div class="day-row-header">
+              <div class="day-label-wrap"><span class="day-weekday">${weekday}</span><span class="day-date">${formatDayPretty(d)}</span>${isToday ? '<span class="today-badge">Hoy</span>' : ''}<span class="day-free">libre</span></div>
+              <button class="day-add-btn" data-add-date="${d}" aria-label="Anadir evento el ${d}">+</button>
+            </div>
+          </div>`);
+        continue;
+      }
+
       parts.push(`
         <div class="day-block ${alt} ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''} ${isEmpty ? 'is-empty' : ''}" id="day-${d}">
           <div class="day-row-header">
@@ -862,6 +873,7 @@
     }
 
     container.innerHTML = parts.join('');
+    renderWeekStrip((d) => Boolean((byDay[d] || []).length || (tasksByDay[d] || []).length));
     container.querySelectorAll('[data-add-date]').forEach((btn) => {
       btn.addEventListener('click', () => openEventModal({ startDate: btn.dataset.addDate }));
     });
@@ -882,6 +894,25 @@
         else openReadOnlyEventModal(ev);
       });
     });
+  }
+
+  function renderWeekStrip(hasItems) {
+    const strip = document.getElementById('weekStrip');
+    const keep = strip.scrollLeft;
+    const today = todayYmd();
+    let html = '';
+    for (let d = state.rangeStart; d <= state.rangeEnd; d = addDays(d, 1)) {
+      const date = parseYmd(d);
+      const top = date.getDate() === 1 ? MONTHS[date.getMonth()] : 'DLMXJVS'[date.getDay()];
+      html += `<button class="week-day ${d === today ? 'is-today' : ''}" data-week-date="${d}" aria-label="Ir al ${formatDayPretty(d)}"><span>${top}</span><b>${date.getDate()}</b><i class="${hasItems(d) ? 'has' : ''}"></i></button>`;
+    }
+    strip.innerHTML = html;
+    const monday = addDays(today, -((parseYmd(today).getDay() + 6) % 7));
+    const i = Math.max(0, daysBetween(state.rangeStart, monday));
+    strip.scrollLeft = keep || (strip.children[i] ? strip.children[i].offsetLeft - strip.children[0].offsetLeft : 0);
+    strip.querySelectorAll('[data-week-date]').forEach((b) => b.addEventListener('click', () => {
+      document.getElementById(`day-${b.dataset.weekDate}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
   }
 
   function scrollToToday(behavior) {
@@ -1185,12 +1216,19 @@
     const pending = tasks.filter((t) => !t.completed);
     const completed = tasks.filter((t) => t.completed);
 
-    const overdue = pending.filter((t) => t.due && t.due < today).sort((a, b) => a.due.localeCompare(b.due));
-    const upcoming = pending.filter((t) => !t.due || t.due >= today).sort((a, b) => {
-      if (a.due && b.due) return a.due.localeCompare(b.due);
-      if (a.due) return -1;
-      if (b.due) return 1;
-      return (a.position || '').localeCompare(b.position || '');
+    const byDate = pending.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (a.position || '').localeCompare(b.position || ''));
+    const groupName = (due) => {
+      if (!due) return 'Sin fecha';
+      if (due < today) return 'Atrasadas';
+      if (due === today) return 'Hoy';
+      const label = `${WEEKDAYS[parseYmd(due).getDay()].toLowerCase()} ${formatDayPretty(due)}`;
+      return due === addDays(today, 1) ? `Mañana, ${label}` : label;
+    };
+    const groups = new Map();
+    byDate.forEach((t) => {
+      const name = groupName(t.due);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(t);
     });
 
     const renderRow = (t) => `
@@ -1201,7 +1239,7 @@
         <button class="task-body" data-edit-task="${esc(t.id)}">
           <div class="task-title">${esc(t.title)}${syncMark('task', t.id)}</div>
           <div class="task-meta">
-            ${t.due ? `<span class="${!t.completed && t.due < today ? 'task-due-overdue' : ''}">${t.due === today ? 'Hoy' : esc(formatDayPretty(t.due))}</span>` : ''}
+            ${t.due && (t.completed || t.due < today) ? `<span class="${!t.completed && t.due < today ? 'task-due-overdue' : ''}">${t.due === today ? 'Hoy' : esc(formatDayPretty(t.due))}</span>` : ''}
             ${!state.selectedTaskListId ? `<span class="task-list-name">${esc((lists.find((l) => l.id === t.taskListId) || {}).title || '')}</span>` : ''}
             ${t.notes ? `<span>${esc(t.notes.slice(0, 60))}</span>` : ''}
           </div>
@@ -1213,14 +1251,9 @@
     if (!pending.length && !completed.length) {
       html = '<div class="empty-state">Esta lista esta vacia. Pulsa + para anadir una tarea.</div>';
     } else {
-      if (overdue.length) {
-        html += `<div class="task-section-title is-overdue">Atrasadas (${overdue.length})</div>`;
-        html += `<div class="task-list">${overdue.map(renderRow).join('')}</div>`;
-      }
-      if (upcoming.length) {
-        html += `<div class="task-section-title">Pendientes (${upcoming.length})</div>`;
-        html += `<div class="task-list">${upcoming.map(renderRow).join('')}</div>`;
-      }
+      groups.forEach((rows, name) => {
+        html += `<div class="task-section-title ${name === 'Atrasadas' ? 'is-overdue' : ''}">${name}</div><div class="task-list">${rows.map(renderRow).join('')}</div>`;
+      });
       if (completed.length) {
         html += `<button class="collapse-btn" id="btnToggleCompleted"><span>Completadas (${completed.length})</span><span>${state.showCompletedTasks ? '▲' : '▼'}</span></button>`;
         if (state.showCompletedTasks) {
@@ -1248,6 +1281,22 @@
         if (task) openTaskModal(task);
       });
     });
+  }
+
+  function quickAddTask(e) {
+    e.preventDefault();
+    const input = document.getElementById('quickTaskInput');
+    const title = input.value.trim();
+    const lists = state.data.taskLists || [];
+    const listId = state.selectedTaskListId || (lists[0] && lists[0].id);
+    if (!title || !listId) return;
+    const local = {
+      id: newTempId(), taskListId: listId, title, notes: '', due: '',
+      status: 'needsAction', completed: false, completedAt: '', parent: '', position: '', updated: '',
+    };
+    input.value = '';
+    if (state.isDemo) { putLocal('task', listId, local); renderTasks(); return; }
+    queueCreate('task', listId, local, { taskListId: listId, title, due: '', notes: '' });
   }
 
   function toggleTask(taskId) {
@@ -1473,7 +1522,17 @@
     archBtn.style.borderColor = state.showArchivedNotes ? 'var(--accent)' : '';
     archBtn.style.color = state.showArchivedNotes ? 'var(--accent-text)' : '';
 
+    const tagNames = allTags();
+    if (!tagNames.includes(state.tagFilter)) state.tagFilter = '';
+    const tagRow = document.getElementById('noteTagChips');
+    tagRow.innerHTML = tagNames.length ? ['', ...tagNames].map((t) => `<button class="chip ${t === state.tagFilter ? 'is-active' : ''}" data-filter-tag="${esc(t)}">${t ? '#' + esc(t) : 'Todas'}</button>`).join('') : '';
+    tagRow.querySelectorAll('[data-filter-tag]').forEach((b) => b.addEventListener('click', () => {
+      state.tagFilter = b.dataset.filterTag;
+      renderNotes();
+    }));
+
     const notes = (state.data.notes || []).filter((n) => {
+      if (state.tagFilter && !(n.etiquetas || []).includes(state.tagFilter)) return false;
       if (!state.showArchivedNotes && n.archivada) return false;
       if (!q) return true;
       const hay = [n.titulo, n.subtitulo, n.cuerpo_md, ...(n.etiquetas || [])].join(' ').toLowerCase();
@@ -1497,6 +1556,7 @@
               ${n.fijada ? '<span class="pin-mark">Fijada</span>' : ''}
             </div>
             ${n.subtitulo ? `<div class="note-card-sub">${esc(n.subtitulo)}</div>` : ''}
+            ${n.cuerpo_md ? `<div class="note-preview">${esc(n.cuerpo_md.replace(/^\s*([-*] \[[ xX]\]|[-*]|#{1,3}|>|\d+\.)\s+/gm, '').replace(/\*\*|__|~~|`|\*/g, '').replace(/\s+/g, ' ').slice(0, 160))}</div>` : ''}
             ${(ck.total || tags || n.archivada) ? `
               <div class="note-card-foot">
                 ${ck.total ? `<span class="check-progress">✓ ${ck.done}/${ck.total}</span>` : ''}
@@ -1923,6 +1983,7 @@
       refreshEventsOnly();
     });
 
+    document.getElementById('quickTask').addEventListener('submit', quickAddTask);
     document.getElementById('btnTags').addEventListener('click', openTagsModal);
     document.getElementById('notesSearch').addEventListener('input', (e) => {
       state.notesQuery = e.target.value;
