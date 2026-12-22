@@ -896,6 +896,28 @@
     });
   }
 
+  // El recuadro de la tira sigue al dia que se esta viendo en la agenda.
+  function markViewing() {
+    if (state.tab !== 'agenda') return;
+    const strip = document.getElementById('weekStrip');
+    const limit = strip.getBoundingClientRect().bottom + 20;
+    const block = Array.from(document.querySelectorAll('#dayList .day-block')).find((el) => el.getBoundingClientRect().bottom > limit);
+    if (!block) return;
+    const date = block.id.slice(4);
+    let current = null;
+    strip.querySelectorAll('[data-week-date]').forEach((b) => {
+      const on = b.dataset.weekDate === date;
+      b.classList.toggle('is-viewing', on);
+      if (on) current = b;
+    });
+    if (!current || date === state.viewDate) return;
+    state.viewDate = date;
+    const x = current.offsetLeft - strip.children[0].offsetLeft;
+    if (x >= strip.scrollLeft - 1 && x + current.offsetWidth <= strip.scrollLeft + strip.clientWidth + 1) return;
+    const i = Math.max(0, daysBetween(state.rangeStart, date) - ((parseYmd(date).getDay() + 6) % 7));
+    strip.scrollTo({ left: strip.children[i].offsetLeft - strip.children[0].offsetLeft, behavior: 'smooth' });
+  }
+
   function renderWeekStrip(hasItems) {
     const strip = document.getElementById('weekStrip');
     const keep = strip.scrollLeft;
@@ -913,6 +935,7 @@
     strip.querySelectorAll('[data-week-date]').forEach((b) => b.addEventListener('click', () => {
       document.getElementById(`day-${b.dataset.weekDate}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
+    markViewing();
   }
 
   function scrollToToday(behavior) {
@@ -1983,6 +2006,7 @@
       refreshEventsOnly();
     });
 
+    window.addEventListener('scroll', () => requestAnimationFrame(markViewing), { passive: true });
     document.getElementById('quickTask').addEventListener('submit', quickAddTask);
     document.getElementById('btnTags').addEventListener('click', openTagsModal);
     document.getElementById('notesSearch').addEventListener('input', (e) => {

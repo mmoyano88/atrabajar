@@ -1179,3 +1179,10 @@ button:focus-visible { outline:2px solid #ff6b66; outline-offset:2px; }
   .week-strip { margin:-18px 0 6px; padding:6px 0; }
   .quick-task { left:calc(96px + 28px); right:110px; max-width:700px; margin:0 auto; bottom:30px; }
 }
+
+/* v10 */
+.week-day.is-today { box-shadow:none; }
+.week-day.is-today span, .week-day.is-today b { color:#ff5a52; }
+.week-day.is-today i.has { background:#ff5a52; }
+.week-day.is-viewing { box-shadow:inset 0 0 0 1.5px rgba(229,57,53,.7); }
+.md-body blockquote { background:#c8c4bd; color:#222226; }
