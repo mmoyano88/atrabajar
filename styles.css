@@ -172,6 +172,7 @@ button {
 }
 
 .day-block {
+  scroll-margin-top: calc(var(--header-h) + 10px);
   border-bottom: 1px solid #141414;
   padding: 8px 2px;
 }

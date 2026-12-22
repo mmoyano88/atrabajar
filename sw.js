@@ -17,7 +17,7 @@
  * borran las cachés propias (prefijo "atrabajar-" y la antigua
  * "agenda-multimedia-v1"), nunca las de otras apps.
  */
-const VERSION = 'atrabajar-v3';
+const VERSION = 'atrabajar-v4';
 const CACHE_PREFIX = 'atrabajar-';
 const LEGACY_CACHES = ['agenda-multimedia-v1'];
 
