@@ -1186,3 +1186,9 @@ button:focus-visible { outline:2px solid #ff6b66; outline-offset:2px; }
 .week-day.is-today i.has { background:#ff5a52; }
 .week-day.is-viewing { box-shadow:inset 0 0 0 1.5px rgba(229,57,53,.7); }
 .md-body blockquote { background:#c8c4bd; color:#222226; }
+
+/* v11: hoy se destaca por luz, no por color */
+.day-block.is-today { background:#2d2d31; box-shadow:inset 0 0 0 1.5px #ffffff47; }
+.day-block.is-today .day-date { color:#fff; }
+.day-block.is-today .day-weekday { color:#d4d4da; }
+.day-block.is-today .day-add-btn { border-color:#ffffff47; color:#fff; }
