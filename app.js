@@ -1168,7 +1168,7 @@
     if (!lists.some((l) => l.id === state.selectedTaskListId)) state.selectedTaskListId = null;
 
     chips.innerHTML = `<button class="chip ${state.selectedTaskListId ? '' : 'is-active'}" data-list-id="">Todas</button>` + lists.map((l) => `
-      <button class="chip ${l.id === state.selectedTaskListId ? 'is-active' : ''}" data-list-id="${esc(l.id)}">${esc(l.title)}</button>
+      <button class="chip ${l.id === state.selectedTaskListId ? 'is-active' : ''}" data-list-id="${esc(l.id)}"><span class="list-dot" style="background:${listColor(l.id)}"></span>${esc(l.title)}</button>
     `).join('');
 
     chips.querySelectorAll('[data-list-id]').forEach((btn) => {

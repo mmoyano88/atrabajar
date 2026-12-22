@@ -1149,3 +1149,10 @@ button:focus-visible { outline:2px solid #ff6b66; outline-offset:2px; }
   .sheet { max-width:760px; }
   * { scrollbar-width:thin; scrollbar-color:#46464d transparent; }
 }
+
+/* v8 */
+.day-events { padding-left:22px; }
+.day-task { border-left:0; padding-left:14px; }
+.task-item { border-left:1px solid #303038; }
+.task-item .task-check:not(.is-checked), .day-task .task-check { border:2px solid var(--list); }
+.list-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; vertical-align:middle; }
