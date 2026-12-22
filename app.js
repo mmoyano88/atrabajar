@@ -597,7 +597,6 @@
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
-        <p class="helper-note">Se guardan solos cuando hay conexion. Descartar deshace ese cambio en este dispositivo.</p>
         ${rows}
       </div>
       <div class="sheet-footer">
@@ -757,6 +756,8 @@
     const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes' };
     document.getElementById(map[tab]).classList.add('is-active');
     renderActive();
+    if (tab === 'agenda') scrollToToday('auto');
+    else window.scrollTo(0, 0);
     armBack();
   }
 
@@ -840,7 +841,7 @@
       // Todo el dia y notas arriba; despues manana (antes de las 14:00) y tarde.
       const half = (x) => (x.ev.allDay || (x.dayIndex > 1) ? 0 : ((x.ev.startTime || '') < '14:00' ? 1 : 2));
       const part = (h) => list.filter((x) => half(x) === h).map(renderEv).join('');
-      const tasksHtml = dayTasks.map((t) => `<div class="day-task"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
+      const tasksHtml = dayTasks.map((t) => `<div class="day-task" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
       const alt = Math.abs(daysBetween('2026-01-01', d)) % 2 ? 'is-alt' : '';
 
       parts.push(`
@@ -883,9 +884,9 @@
     });
   }
 
-  function scrollToToday() {
+  function scrollToToday(behavior) {
     const el = document.getElementById(`day-${todayYmd()}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) el.scrollIntoView({ behavior: behavior === 'auto' ? 'auto' : 'smooth', block: 'start' });
   }
 
   // --- Modal Evento (crear/editar en Multimedia) ---
@@ -918,7 +919,6 @@
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
-        <span class="target-badge"><span class="target-dot"></span>Se guarda en <strong>Multimedia</strong></span>
         ${ev.recurringEventId ? '<p class="helper-note">Este evento forma parte de una serie recurrente: al guardar se actualizara solo esta ocurrencia.</p>' : ''}
         <div class="field">
           <label for="evTitle">Titulo</label>
@@ -1139,13 +1139,18 @@
         </div>
         ${ev.location ? `<div class="field"><label>Ubicacion</label><div>${esc(ev.location)}</div></div>` : ''}
         ${ev.description ? `<div class="field"><label>Descripcion</label><div style="white-space:pre-wrap;color:var(--text-muted);font-size:13.5px">${esc(ev.description)}</div></div>` : ''}
-        <p class="helper-note">Solo lectura (calendario de referencia para comprobar disponibilidad).</p>
       </div>
       <div class="sheet-footer">
         <div>${ev.htmlLink ? `<a class="btn-secondary" style="text-decoration:none" href="${esc(ev.htmlLink)}" target="_blank" rel="noopener noreferrer">Abrir en Google Calendar</a>` : ''}</div>
         <button class="btn-primary" data-close-modal>Cerrar</button>
       </div>
     `);
+  }
+
+  const LIST_COLORS = ['#e5706b', '#6fa8dc', '#8fbf7f', '#d9a441', '#b294d6'];
+  function listColor(listId) {
+    const i = (state.data.taskLists || []).findIndex((l) => l.id === listId);
+    return LIST_COLORS[Math.max(i, 0) % LIST_COLORS.length];
   }
 
   // --- Render TAREAS (Google Tasks) ---
@@ -1189,7 +1194,7 @@
     });
 
     const renderRow = (t) => `
-      <div class="task-item ${t.completed ? 'is-completed' : ''}">
+      <div class="task-item ${t.completed ? 'is-completed' : ''}" style="--list:${listColor(t.taskListId)}">
         <button class="task-check ${t.completed ? 'is-checked' : ''}" data-toggle-task="${esc(t.id)}" aria-label="Completar">
           ${t.completed ? '✓' : ''}
         </button>
@@ -1573,7 +1578,7 @@
       </div>
       <div class="sheet-body">
         <div class="field">
-          <label>Icono (emoji)</label>
+          <label>Icono</label>
           <div style="display:flex;gap:8px;align-items:center">
             <input id="ntEmoji" type="text" value="${esc(note.icono || '📝')}" style="width:58px;text-align:center;font-size:20px" />
             <div class="emoji-row">
@@ -1590,7 +1595,7 @@
           <input id="ntSub" type="text" placeholder="Resumen breve opcional" value="${esc(note.subtitulo)}" />
         </div>
         <div class="field">
-          <label for="ntBody">Cuerpo (Markdown y casillas - [ ])</label>
+          <label for="ntBody">Texto</label>
           <div class="md-toolbar">
             ${[['w','**','<b>N</b>','Negrita'],['w','*','<i>C</i>','Cursiva'],['w','__','<u>S</u>','Subrayado'],['w','~~','<s>T</s>','Tachado'],['p','# ','N1','Título 1'],['p','## ','N2','Título 2'],['p','### ','N3','Título 3'],['p','- [ ] ','☐','Casilla'],['p','- ','•','Lista'],['p','1. ','1.','Lista numerada'],['p','> ','❝','Cita'],['w','`','&lt;/&gt;','Código'],['l','','🔗','Enlace']]
               .map(([k, v, label, title]) => `<button type="button" class="md-tool-btn" data-md="${k}" data-val="${v}" title="${title}" aria-label="${title}">${label}</button>`).join('')}
@@ -1598,7 +1603,7 @@
           <textarea id="ntBody" rows="7" placeholder="Escribe texto o usa - [ ] para casillas...">${esc(note.cuerpo_md)}</textarea>
         </div>
         <div class="field">
-          <label for="ntTags">Etiquetas (separadas por coma)</label>
+          <label for="ntTags">Etiquetas</label>
           <input id="ntTags" type="text" placeholder="trabajo, video, ideas" value="${esc((note.etiquetas || []).join(', '))}" />
         </div>
         <div class="field-row">
@@ -1825,10 +1830,9 @@
           <label for="cfgToken">Clave / PIN (APP_TOKEN)</label>
           <input id="cfgToken" type="password" placeholder="Tu clave secreta" value="${esc(state.config.token || '')}" />
         </div>
-        <p class="helper-note">Estas credenciales se guardan solo en este navegador (localStorage) y nunca van en GitHub.</p>
         ${otherCals.length ? `
           <div class="field">
-            <label>Calendarios de referencia (solo lectura, letra pequena)</label>
+            <label>Calendarios de referencia</label>
             <div style="display:flex;flex-direction:column;gap:6px">
               ${otherCals.map((c) => `
                 <label class="cal-filter-item">
@@ -1895,11 +1899,12 @@
 
   // --- Arranque ---
   function init() {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    document.getElementById('btnToday').addEventListener('click', scrollToToday);
+    document.getElementById('btnToday').addEventListener('click', () => scrollToToday());
     document.getElementById('btnRefresh').addEventListener('click', () => syncAll(true));
     document.getElementById('btnSettings').addEventListener('click', openSettingsModal);
 
@@ -1949,6 +1954,7 @@
     if (cached && state.config.apiUrl && state.config.token) {
       state.data = cached;
       renderActive();
+      scrollToToday('auto');
     }
 
     registerServiceWorker();
