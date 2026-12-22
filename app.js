@@ -336,7 +336,7 @@
   }
   function renderKind(kind) {
     if (kind === 'event') renderAgenda();
-    else if (kind === 'task') renderTasks();
+    else if (kind === 'task') renderActive();
     else renderNotes();
   }
   function applyCheckbox(md, lineIndex, checked) {
@@ -658,9 +658,6 @@
         }
         saveJson(STORAGE_CALS, state.visibleCalIds);
       }
-      if (!state.selectedTaskListId && data.taskLists.length) {
-        state.selectedTaskListId = data.taskLists[0].id;
-      }
       saveJson(STORAGE_CACHE, state.data);
       if (showMsg) toast('Sincronizado');
     } catch (err) {
@@ -760,6 +757,7 @@
     const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes' };
     document.getElementById(map[tab]).classList.add('is-active');
     renderActive();
+    armBack();
   }
 
   function renderActive() {
@@ -792,6 +790,11 @@
       }
     });
 
+    const tasksByDay = {};
+    Object.entries(state.data.tasksByList || {}).forEach(([listId, arr]) => arr.forEach((t) => {
+      if (t.due && !t.completed) (tasksByDay[t.due] = tasksByDay[t.due] || []).push(Object.assign(t, { taskListId: listId }));
+    }));
+
     const parts = [];
     for (let d = state.rangeStart; d <= state.rangeEnd; d = addDays(d, 1)) {
       const dateObj = parseYmd(d);
@@ -799,7 +802,8 @@
       const list = byDay[d] || [];
       const isToday = d === today;
       const isPast = d < today;
-      const isEmpty = list.length === 0;
+      const dayTasks = tasksByDay[d] || [];
+      const isEmpty = !list.length && !dayTasks.length;
 
       // Ordena dentro del dia: Multimedia arriba, luego secundarios.
       list.sort((a, b) => {
@@ -808,7 +812,7 @@
         return (a.ev.startTime || '').localeCompare(b.ev.startTime || '');
       });
 
-      const eventsHtml = list.map(({ ev, dayIndex, totalDays }) => {
+      const renderEv = ({ ev, dayIndex, totalDays }) => {
         const multiChip = totalDays > 1 ? ` <span class="multiday-chip">Dia ${dayIndex}/${totalDays}</span>` : '';
         const timeStr = ev.allDay
           ? 'Todo el dia'
@@ -826,16 +830,21 @@
         }
 
         return `
-          <button class="event-ref" style="--ev-color:${esc(ev.displayColor || ev.calendarColor || '#666')}" data-event-id="${esc(ev.id)}">
+          <button class="event-ref" style="--ev-color:${esc(ev.calendarColor || '#666')}" data-event-id="${esc(ev.id)}">
             <span class="event-ref-dot"></span>
             <span class="event-ref-title">${esc(ev.title)}${totalDays > 1 ? ` (${dayIndex}/${totalDays})` : ''}</span>
             <span class="event-ref-time">${esc(ev.allDay ? 'Dia' : ev.startTime)}</span>
             <span class="event-ref-cal">${esc(ev.calendarName)}</span>
           </button>`;
-      }).join('');
+      };
+      // Todo el dia y notas arriba; despues manana (antes de las 14:00) y tarde.
+      const half = (x) => (x.ev.allDay || (x.dayIndex > 1) ? 0 : ((x.ev.startTime || '') < '14:00' ? 1 : 2));
+      const part = (h) => list.filter((x) => half(x) === h).map(renderEv).join('');
+      const tasksHtml = dayTasks.map((t) => `<div class="day-task"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
+      const alt = Math.abs(daysBetween('2026-01-01', d)) % 2 ? 'is-alt' : '';
 
       parts.push(`
-        <div class="day-block ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''} ${isEmpty ? 'is-empty' : ''}" id="day-${d}">
+        <div class="day-block ${alt} ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''} ${isEmpty ? 'is-empty' : ''}" id="day-${d}">
           <div class="day-row-header">
             <div class="day-label-wrap">
               <span class="day-weekday">${weekday}</span>
@@ -844,7 +853,9 @@
             </div>
             <button class="day-add-btn" data-add-date="${d}" title="Anadir evento el ${d}" aria-label="Anadir evento">+</button>
           </div>
-          ${eventsHtml ? `<div class="day-events">${eventsHtml}</div>` : ''}
+          <div class="day-events">${part(0)}${tasksHtml}</div>
+          <div class="day-half"><span class="half-icon" title="Mañana">☀︎</span><div class="day-events">${part(1)}</div></div>
+          <div class="day-half is-pm"><span class="half-icon" title="Tarde">☾</span><div class="day-events">${part(2)}</div></div>
         </div>
       `);
     }
@@ -852,6 +863,15 @@
     container.innerHTML = parts.join('');
     container.querySelectorAll('[data-add-date]').forEach((btn) => {
       btn.addEventListener('click', () => openEventModal({ startDate: btn.dataset.addDate }));
+    });
+    container.querySelectorAll('[data-agenda-check]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleTask(btn.dataset.agendaCheck));
+    });
+    container.querySelectorAll('[data-agenda-task]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = Object.values(state.data.tasksByList).flat().find((x) => x.id === btn.dataset.agendaTask);
+        if (t) openTaskModal(t);
+      });
     });
     container.querySelectorAll('[data-event-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1113,7 +1133,7 @@
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
-        <div style="border-left:3px solid ${esc(ev.displayColor || ev.calendarColor)};padding-left:12px">
+        <div style="border-left:3px solid ${esc(ev.calendarColor)};padding-left:12px">
           <div style="font-size:17px;font-weight:600">${esc(ev.title)}</div>
           <div style="color:var(--text-muted);font-size:13px;margin-top:4px">${esc(ev.startDate)}${ev.endDate > ev.startDate ? ' -> ' + esc(ev.endDate) : ''} · ${esc(timeStr)}</div>
         </div>
@@ -1140,23 +1160,23 @@
       return;
     }
 
-    if (!state.selectedTaskListId || !lists.some((l) => l.id === state.selectedTaskListId)) {
-      state.selectedTaskListId = lists[0].id;
-    }
+    if (!lists.some((l) => l.id === state.selectedTaskListId)) state.selectedTaskListId = null;
 
-    chips.innerHTML = lists.map((l) => `
+    chips.innerHTML = `<button class="chip ${state.selectedTaskListId ? '' : 'is-active'}" data-list-id="">Todas</button>` + lists.map((l) => `
       <button class="chip ${l.id === state.selectedTaskListId ? 'is-active' : ''}" data-list-id="${esc(l.id)}">${esc(l.title)}</button>
     `).join('');
 
     chips.querySelectorAll('[data-list-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.selectedTaskListId = btn.dataset.listId;
+        state.selectedTaskListId = btn.dataset.listId || null;
         renderTasks();
       });
     });
 
     const today = todayYmd();
-    const tasks = state.data.tasksByList[state.selectedTaskListId] || [];
+    const tasks = lists
+      .filter((l) => !state.selectedTaskListId || l.id === state.selectedTaskListId)
+      .flatMap((l) => (state.data.tasksByList[l.id] || []).map((t) => Object.assign(t, { taskListId: l.id })));
     const pending = tasks.filter((t) => !t.completed);
     const completed = tasks.filter((t) => t.completed);
 
@@ -1177,6 +1197,7 @@
           <div class="task-title">${esc(t.title)}${syncMark('task', t.id)}</div>
           <div class="task-meta">
             ${t.due ? `<span class="${!t.completed && t.due < today ? 'task-due-overdue' : ''}">${t.due === today ? 'Hoy' : esc(formatDayPretty(t.due))}</span>` : ''}
+            ${!state.selectedTaskListId ? `<span class="task-list-name">${esc((lists.find((l) => l.id === t.taskListId) || {}).title || '')}</span>` : ''}
             ${t.notes ? `<span>${esc(t.notes.slice(0, 60))}</span>` : ''}
           </div>
         </button>
@@ -1225,15 +1246,14 @@
   }
 
   function toggleTask(taskId) {
-    const listId = state.selectedTaskListId;
-    const arr = state.data.tasksByList[listId] || [];
-    const target = arr.find((t) => t.id === taskId);
+    const listId = Object.keys(state.data.tasksByList).find((k) => state.data.tasksByList[k].some((t) => t.id === taskId));
+    const target = listId && state.data.tasksByList[listId].find((t) => t.id === taskId);
     if (!target) return;
     const nextVal = !target.completed;
 
     if (state.isDemo) {
       target.completed = nextVal;
-      renderTasks();
+      renderActive();
       return;
     }
     // Se marca al instante y se guarda en segundo plano.
@@ -1245,7 +1265,8 @@
 
   function openTaskModal(existing = null) {
     const isEdit = Boolean(existing && existing.id);
-    const listId = (existing && existing.taskListId) || state.selectedTaskListId;
+    const lists = state.data.taskLists || [];
+    let listId = (existing && existing.taskListId) || state.selectedTaskListId || (lists[0] && lists[0].id);
     const task = existing || { title: '', notes: '', due: '' };
 
     openModal(`
@@ -1254,6 +1275,7 @@
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
+        ${!isEdit ? `<div class="field"><label for="tkList">Lista</label><select id="tkList">${lists.map((l) => `<option value="${esc(l.id)}" ${l.id === listId ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}</select></div>` : ''}
         <div class="field">
           <label for="tkTitle">Titulo</label>
           <input id="tkTitle" type="text" placeholder="Que hay que hacer" value="${esc(task.title)}" />
@@ -1282,6 +1304,7 @@
       const title = document.getElementById('tkTitle').value.trim();
       if (!title) { toast('Escribe un titulo.', true); return; }
       saveBtn.disabled = true;   // bloqueado en el primer toque
+      if (!isEdit) listId = document.getElementById('tkList').value;
       const payload = {
         id: isEdit ? task.id : undefined,
         taskListId: listId,
@@ -1297,7 +1320,7 @@
         const list = state.data.tasksByList[listId] || [];
         state.data.tasksByList[listId] = isEdit ? list.map((x) => (x.id === task.id ? demoTask : x)) : [...list, demoTask];
         closeModal();
-        renderTasks();
+        renderActive();
         toast('Guardado (modo demo)');
         return;
       }
@@ -1322,7 +1345,7 @@
         if (state.isDemo) {
           state.data.tasksByList[listId] = (state.data.tasksByList[listId] || []).filter((x) => x.id !== task.id);
           closeModal();
-          renderTasks();
+          renderActive();
           return;
         }
         const current = (state.data.tasksByList[listId] || []).find((x) => x.id === task.id) || task;
@@ -1350,6 +1373,8 @@
   function renderInlineMd(raw) {
     let s = esc(raw);
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/__([^_]+)__/g, '<u>$1</u>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -1406,6 +1431,13 @@
       if (bq) {
         closeUl();
         out.push(`<blockquote>${renderInlineMd(bq[1])}</blockquote>`);
+        return;
+      }
+
+      const ol = line.match(/^\s*(\d+)\.\s+(.*)$/);
+      if (ol) {
+        closeUl();
+        out.push(`<p class="md-ol">${ol[1]}. ${renderInlineMd(ol[2])}</p>`);
         return;
       }
 
@@ -1495,11 +1527,12 @@
       </div>
       <div class="sheet-footer">
         <div style="display:flex;gap:6px;flex-wrap:wrap">${(note.etiquetas || []).map((t) => `<span class="tag-badge">#${esc(t)}</span>`).join('')}</div>
-        <button class="btn-primary" id="btnEditNote">Editar</button>
+        <div style="display:flex;gap:8px"><button class="btn-danger" id="btnViewDelete">Eliminar</button><button class="btn-primary" id="btnEditNote">Editar</button></div>
       </div>
     `);
 
     document.getElementById('btnEditNote').addEventListener('click', () => openNoteEditModal(note));
+    document.getElementById('btnViewDelete').addEventListener('click', () => deleteNote(note));
     bindCheckboxes(note);
   }
 
@@ -1559,12 +1592,8 @@
         <div class="field">
           <label for="ntBody">Cuerpo (Markdown y casillas - [ ])</label>
           <div class="md-toolbar">
-            <button type="button" class="md-tool-btn" data-md-ins="- [ ] ">☐ Casilla</button>
-            <button type="button" class="md-tool-btn" data-md-wrap="**">N</button>
-            <button type="button" class="md-tool-btn" data-md-wrap="*">C</button>
-            <button type="button" class="md-tool-btn" data-md-ins="## ">H2</button>
-            <button type="button" class="md-tool-btn" data-md-ins="- ">• Lista</button>
-            <button type="button" class="md-tool-btn" data-md-ins="[texto](https://)">Enlace</button>
+            ${[['w','**','<b>N</b>','Negrita'],['w','*','<i>C</i>','Cursiva'],['w','__','<u>S</u>','Subrayado'],['w','~~','<s>T</s>','Tachado'],['p','# ','N1','Título 1'],['p','## ','N2','Título 2'],['p','### ','N3','Título 3'],['p','- [ ] ','☐','Casilla'],['p','- ','•','Lista'],['p','1. ','1.','Lista numerada'],['p','> ','❝','Cita'],['w','`','&lt;/&gt;','Código'],['l','','🔗','Enlace']]
+              .map(([k, v, label, title]) => `<button type="button" class="md-tool-btn" data-md="${k}" data-val="${v}" title="${title}" aria-label="${title}">${label}</button>`).join('')}
           </div>
           <textarea id="ntBody" rows="7" placeholder="Escribe texto o usa - [ ] para casillas...">${esc(note.cuerpo_md)}</textarea>
         </div>
@@ -1595,26 +1624,8 @@
     });
 
     const bodyEl = document.getElementById('ntBody');
-    document.querySelectorAll('[data-md-ins]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const s = bodyEl.selectionStart || 0;
-        const e = bodyEl.selectionEnd || 0;
-        const ins = b.dataset.mdIns;
-        const prefix = s > 0 && bodyEl.value[s - 1] !== '\n' && ins.startsWith('-') ? '\n' : '';
-        bodyEl.setRangeText(prefix + ins, s, e, 'end');
-        bodyEl.focus();
-      });
-    });
-    document.querySelectorAll('[data-md-wrap]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const s = bodyEl.selectionStart || 0;
-        const e = bodyEl.selectionEnd || 0;
-        const w = b.dataset.mdWrap;
-        const sel = bodyEl.value.slice(s, e) || 'texto';
-        bodyEl.setRangeText(`${w}${sel}${w}`, s, e, 'end');
-        bodyEl.focus();
-      });
-    });
+    bindMarkdownEditor(bodyEl);
+    bindTagPicker();
 
     document.getElementById('btnSaveNote').addEventListener('click', (clickEvent) => {
       const saveBtn = clickEvent.currentTarget;
@@ -1671,6 +1682,125 @@
       });
     }
   }
+
+  // --- Editor Markdown ---
+  function bindMarkdownEditor(el) {
+    const apply = (kind, val) => {
+      let s = el.selectionStart, e = el.selectionEnd;
+      if (kind === 'p') {                       // prefijo en todas las lineas seleccionadas
+        s = el.value.lastIndexOf('\n', s - 1) + 1;
+        const nl = el.value.indexOf('\n', e);
+        e = nl < 0 ? el.value.length : nl;
+        const out = el.value.slice(s, e).split('\n')
+          .map((l) => val + l.replace(/^(#{1,3} |[-*] \[[ xX]\] |[-*] |\d+\. |> )/, '')).join('\n');
+        el.setRangeText(out, s, e, 'end');
+      } else {
+        const sel = el.value.slice(s, e) || 'texto';
+        const open = kind === 'l' ? '[' : val;
+        el.setRangeText(open + sel + (kind === 'l' ? '](https://)' : val), s, e, 'end');
+        el.setSelectionRange(s + open.length, s + open.length + sel.length);
+      }
+      el.focus();
+    };
+    document.querySelectorAll('[data-md]').forEach((b) => {
+      b.addEventListener('pointerdown', (ev) => ev.preventDefault());   // no perder la seleccion
+      b.addEventListener('click', () => apply(b.dataset.md, b.dataset.val));
+    });
+    // Intro continua listas y casillas; en un elemento vacio, sale de la lista.
+    el.addEventListener('beforeinput', (ev) => {
+      if (ev.inputType !== 'insertLineBreak' && ev.inputType !== 'insertParagraph') return;
+      const pos = el.selectionStart;
+      if (pos !== el.selectionEnd) return;
+      const start = el.value.lastIndexOf('\n', pos - 1) + 1;
+      const m = el.value.slice(start, pos).match(/^(\s*)([-*] \[[ xX]\] |[-*] |(\d+)\. )(.*)$/);
+      if (!m) return;
+      ev.preventDefault();
+      if (!m[4].trim()) { el.setRangeText('', start, pos, 'end'); return; }
+      const next = m[3] ? (Number(m[3]) + 1) + '. ' : m[2].replace(/\[[xX]\]/, '[ ]');
+      el.setRangeText('\n' + m[1] + next, pos, pos, 'end');
+    });
+  }
+
+  // --- Etiquetas ---
+  const splitTags = (v) => String(v).split(',').map((t) => t.trim()).filter(Boolean);
+  const allTags = () => [...new Set((state.data.notes || []).flatMap((n) => n.etiquetas || []))].sort((a, b) => a.localeCompare(b, 'es'));
+
+  function bindTagPicker() {
+    const input = document.getElementById('ntTags');
+    const row = document.createElement('div');
+    row.className = 'chip-row';
+    input.after(row);
+    const draw = () => {
+      const cur = splitTags(input.value);
+      row.innerHTML = allTags().map((t) => `<button type="button" class="chip ${cur.includes(t) ? 'is-active' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('');
+      row.querySelectorAll('[data-tag]').forEach((b) => b.addEventListener('click', () => {
+        const t = b.dataset.tag;
+        input.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(', ');
+        draw();
+      }));
+    };
+    input.addEventListener('input', draw);
+    draw();
+  }
+
+  // Renombrar (o fusionar) y quitar etiquetas en todas las notas. next = '' la quita.
+  function replaceTag(old, next) {
+    state.data.notes.filter((n) => (n.etiquetas || []).includes(old)).forEach((n) => {
+      const before = clone(n);
+      const etiquetas = [...new Set(n.etiquetas.map((t) => (t === old ? next : t)).filter(Boolean))];
+      const local = Object.assign({}, n, { etiquetas });
+      if (state.isDemo) putLocal('note', null, local);
+      else queueUpdate('note', null, local, before, 'updateNote', { id: n.id, etiquetas: etiquetas.join(',') });
+    });
+    renderNotes();
+  }
+
+  function openTagsModal() {
+    const rows = allTags().map((t) => `
+      <div class="outbox-row">
+        <input class="outbox-row-main search-input" data-old="${esc(t)}" value="${esc(t)}" aria-label="Nombre de la etiqueta" />
+        <span class="tag-badge">${state.data.notes.filter((n) => (n.etiquetas || []).includes(t)).length}</span>
+        <button class="btn-secondary" data-save-tag>Renombrar</button>
+        <button class="btn-danger" data-del-tag>Quitar</button>
+      </div>`).join('');
+    openModal(`
+      <div class="sheet-header"><h2 class="sheet-title">Etiquetas</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
+      <div class="sheet-body">${rows || '<div class="empty-state">Aún no hay etiquetas. Añádelas al editar una nota.</div>'}</div>`);
+    document.querySelectorAll('#modalSheet .outbox-row').forEach((r) => {
+      const input = r.querySelector('input');
+      const old = input.dataset.old;
+      r.querySelector('[data-save-tag]').addEventListener('click', () => {
+        const next = input.value.replace(/,/g, '').trim();
+        if (next && next !== old) { replaceTag(old, next); openTagsModal(); }
+      });
+      r.querySelector('[data-del-tag]').addEventListener('click', () => {
+        if (confirm(`¿Quitar la etiqueta "${old}" de todas las notas?`)) { replaceTag(old, ''); openTagsModal(); }
+      });
+    });
+  }
+
+  function deleteNote(note) {
+    if (!confirm('¿Eliminar esta nota?')) return;
+    if (state.isDemo) state.data.notes = state.data.notes.filter((n) => n.id !== note.id);
+    else queueDelete('note', null, clone(state.data.notes.find((n) => n.id === note.id) || note), { id: note.id });
+    closeModal();
+    renderActive();
+  }
+
+  // --- Boton atras de Android: cierra ventana, vuelve a Agenda y despues sale ---
+  let backArmed = false;
+  const modalIsOpen = () => !document.getElementById('modalBackdrop').classList.contains('hidden');
+  function armBack() {
+    if (!backArmed && (state.tab !== 'agenda' || modalIsOpen())) { history.pushState({ guard: 1 }, ''); backArmed = true; }
+  }
+  window.addEventListener('popstate', () => {
+    backArmed = false;
+    if (modalIsOpen()) {
+      if (!document.getElementById('ntBody') || confirm('¿Cerrar sin guardar los cambios?')) closeModal();
+    } else if (state.tab !== 'agenda') switchTab('agenda');
+    else { history.back(); return; }
+    armBack();
+  });
 
   // --- Ajustes ---
   function openSettingsModal() {
@@ -1754,6 +1884,7 @@
     const sheet = document.getElementById('modalSheet');
     sheet.innerHTML = html;
     backdrop.classList.remove('hidden');
+    armBack();
     sheet.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
   }
 
@@ -1787,6 +1918,7 @@
       refreshEventsOnly();
     });
 
+    document.getElementById('btnTags').addEventListener('click', openTagsModal);
     document.getElementById('notesSearch').addEventListener('input', (e) => {
       state.notesQuery = e.target.value;
       renderNotes();
@@ -1816,9 +1948,6 @@
     const cached = loadJson(STORAGE_CACHE, null);
     if (cached && state.config.apiUrl && state.config.token) {
       state.data = cached;
-      if (cached.taskLists && cached.taskLists.length) {
-        state.selectedTaskListId = cached.taskLists[0].id;
-      }
       renderActive();
     }
 
