@@ -1192,3 +1192,13 @@ button:focus-visible { outline:2px solid #ff6b66; outline-offset:2px; }
 .day-block.is-today .day-date { color:#fff; }
 .day-block.is-today .day-weekday { color:#d4d4da; }
 .day-block.is-today .day-add-btn { border-color:#ffffff47; color:#fff; }
+
+/* v12 */
+.week-strip { padding:6px 0; scroll-snap-type:x mandatory; }
+.week-page { flex:0 0 100%; display:flex; padding:0 12px; scroll-snap-align:start; scroll-snap-stop:always; }
+.week-page .week-day { flex:1; min-width:0; }
+@media (min-width:900px) { .week-page { padding:0; } }
+.day-block.is-today { box-shadow:none; }
+.day-block.is-today .day-label-wrap { flex:1; background:#a93431; border-radius:10px; padding:5px 10px 5px 6px; margin:0 10px 0 -6px; }
+.day-block.is-today :is(.day-weekday,.day-date,.day-free) { color:#fff; }
+.day-block.is-today .today-badge { background:#fff; color:#a93431; }

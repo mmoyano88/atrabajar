@@ -851,6 +851,8 @@
               <div class="day-label-wrap"><span class="day-weekday">${weekday}</span><span class="day-date">${formatDayPretty(d)}</span>${isToday ? '<span class="today-badge">Hoy</span>' : ''}<span class="day-free">libre</span></div>
               <button class="day-add-btn" data-add-date="${d}" aria-label="Anadir evento el ${d}">+</button>
             </div>
+            <div class="day-half"><span class="half-icon" title="Mañana">☀︎</span></div>
+            <div class="day-half is-pm"><span class="half-icon" title="Tarde">☾</span></div>
           </div>`);
         continue;
       }
@@ -910,30 +912,38 @@
       b.classList.toggle('is-viewing', on);
       if (on) current = b;
     });
-    if (!current || date === state.viewDate) return;
-    state.viewDate = date;
-    const x = current.offsetLeft - strip.children[0].offsetLeft;
-    if (x >= strip.scrollLeft - 1 && x + current.offsetWidth <= strip.scrollLeft + strip.clientWidth + 1) return;
-    const i = Math.max(0, daysBetween(state.rangeStart, date) - ((parseYmd(date).getDay() + 6) % 7));
-    strip.scrollTo({ left: strip.children[i].offsetLeft - strip.children[0].offsetLeft, behavior: 'smooth' });
+    if (!current) return;
+    // La semana (lunes a domingo) del dia marcado siempre a la vista.
+    const left = Array.from(strip.children).indexOf(current.parentNode) * strip.clientWidth;
+    if (Math.abs(strip.scrollLeft - left) < 2 || state.stripTarget === left) return;
+    state.stripTarget = left;
+    strip.scrollTo({ left, behavior: 'smooth' });
   }
+
+  const mondayOf = (d) => addDays(d, -((parseYmd(d).getDay() + 6) % 7));
 
   function renderWeekStrip(hasItems) {
     const strip = document.getElementById('weekStrip');
     const keep = strip.scrollLeft;
     const today = todayYmd();
     let html = '';
-    for (let d = state.rangeStart; d <= state.rangeEnd; d = addDays(d, 1)) {
-      const date = parseYmd(d);
-      const top = date.getDate() === 1 ? MONTHS[date.getMonth()] : 'DLMXJVS'[date.getDay()];
-      html += `<button class="week-day ${d === today ? 'is-today' : ''}" data-week-date="${d}" aria-label="Ir al ${formatDayPretty(d)}"><span>${top}</span><b>${date.getDate()}</b><i class="${hasItems(d) ? 'has' : ''}"></i></button>`;
+    for (let monday = mondayOf(state.rangeStart); monday <= state.rangeEnd; monday = addDays(monday, 7)) {
+      html += '<div class="week-page">';
+      for (let n = 0; n < 7; n++) {
+        const d = addDays(monday, n);
+        const date = parseYmd(d);
+        const top = date.getDate() === 1 ? MONTHS[date.getMonth()] : 'DLMXJVS'[date.getDay()];
+        html += `<button class="week-day ${d === today ? 'is-today' : ''}" data-week-date="${d}" aria-label="Ir al ${formatDayPretty(d)}"><span>${top}</span><b>${date.getDate()}</b><i class="${hasItems(d) ? 'has' : ''}"></i></button>`;
+      }
+      html += '</div>';
     }
     strip.innerHTML = html;
-    const monday = addDays(today, -((parseYmd(today).getDay() + 6) % 7));
-    const i = Math.max(0, daysBetween(state.rangeStart, monday));
-    strip.scrollLeft = keep || (strip.children[i] ? strip.children[i].offsetLeft - strip.children[0].offsetLeft : 0);
+    strip.scrollLeft = keep || (daysBetween(mondayOf(state.rangeStart), mondayOf(today)) / 7) * strip.clientWidth;
+    state.stripTarget = null;
+    strip.ontouchstart = () => { state.stripTarget = null; };
     strip.querySelectorAll('[data-week-date]').forEach((b) => b.addEventListener('click', () => {
-      document.getElementById(`day-${b.dataset.weekDate}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const block = document.getElementById(`day-${b.dataset.weekDate}`);
+      if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
     markViewing();
   }
