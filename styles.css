@@ -1196,3 +1196,26 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 /* el buscador se abre como ventana sobre la app */
 .modal-backdrop:has(#globalSearch) { align-items:flex-start; }
 .sheet:has(#globalSearch) { width:100%; height:100dvh; max-height:100dvh; border-radius:0; padding-top:env(safe-area-inset-top); }
+
+/* v16 */
+:root { --chrome:#dcd9d1; }
+:root[data-theme="dark"] { --chrome:#15181d; }
+:root[data-accent="rojo"] { --accent:#ac403b; --accent-text:#ac403b; }
+:root[data-theme="dark"][data-accent="rojo"] { --accent:#ee938c; --accent-text:#ee938c; }
+:root[data-accent="azul"] { --accent:#2f5d8a; --accent-text:#2f5d8a; }
+:root[data-theme="dark"][data-accent="azul"] { --accent:#92bce8; --accent-text:#92bce8; }
+:root[data-accent="verde"] { --accent:#356b48; --accent-text:#356b48; }
+:root[data-theme="dark"][data-accent="verde"] { --accent:#93c9a2; --accent-text:#93c9a2; }
+:root[data-accent="naranja"] { --accent:#9c521b; --accent-text:#9c521b; }
+:root[data-theme="dark"][data-accent="naranja"] { --accent:#eeb07a; --accent-text:#eeb07a; }
+:root[data-accent="morado"] { --accent:#6b4f93; --accent-text:#6b4f93; }
+:root[data-theme="dark"][data-accent="morado"] { --accent:#bfa8e6; --accent-text:#bfa8e6; }
+:root[data-accent="amarillo"] { --accent:#755d00; --accent-text:#755d00; }
+:root[data-theme="dark"][data-accent="amarillo"] { --accent:#dfc568; --accent-text:#dfc568; }
+:root[data-accent] { --accent-soft:color-mix(in srgb, var(--accent) 15%, var(--surface)); }
+.app-header, .bottom-nav, .week-strip { background:var(--chrome); }
+.app-header { border-bottom-color:transparent; }
+.fab-today { position:fixed; right:25px; bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px); width:44px; height:44px; border-radius:50%; background:var(--surface); border:1px solid var(--border-strong); color:var(--accent); font-size:12.5px; font-weight:700; box-shadow:0 2px 8px rgba(0,0,0,.2); z-index:25; }
+.undo-btn { font-size:24px; margin-left:auto; }
+.undo-btn:disabled { opacity:.3; }
+@media (min-width:900px) { .fab-today { right:35px; bottom:98px; } }

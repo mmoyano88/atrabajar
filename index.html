@@ -9,7 +9,9 @@
       var p = 'light'; try { p = localStorage.getItem('atrabajar-theme') || p; } catch (e) {}
       if (p === 'auto') p = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.dataset.theme = p;
-      document.querySelector('meta[name="theme-color"]').content = p === 'dark' ? '#272b33' : '#faf9f6';
+      var a = 'rojo'; try { a = localStorage.getItem('atrabajar-accent') || a; } catch (e) {}
+      document.documentElement.dataset.accent = a;
+      document.querySelector('meta[name="theme-color"]').content = p === 'dark' ? '#15181d' : '#dcd9d1';
     };
     window.applyTheme();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', window.applyTheme);
@@ -29,7 +31,6 @@
       <span class="status-pill is-demo" id="statusPill">Modo demo</span>
     </div>
     <div class="header-actions">
-      <button class="icon-btn text-pill" id="btnToday" title="Ir a hoy">Hoy</button>
       <button class="icon-btn" id="btnSearch" title="Buscar" aria-label="Buscar">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       </button>
@@ -76,6 +77,7 @@
     </section>
   </main>
 
+  <button class="fab-today" id="btnToday" title="Ir a hoy" aria-label="Ir a hoy">hoy</button>
   <button class="fab" id="fabAdd" aria-label="Anadir">+</button>
 
   <nav class="bottom-nav" aria-label="Navegacion principal">

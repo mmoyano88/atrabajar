@@ -803,7 +803,6 @@
     state.tab = tab;
     const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas' };
     document.getElementById('headerTitle').textContent = titles[tab] || 'Agenda';
-    document.getElementById('btnToday').classList.toggle('hidden', tab !== 'agenda');
 
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.tab === tab);
@@ -1814,12 +1813,13 @@
         e = nl < 0 ? el.value.length : nl;
         const out = el.value.slice(s, e).split('\n')
           .map((l) => val + l.replace(/^(#{1,3} |[-*] \[[ xX]\] |[-*] |\d+\. |> )/, '')).join('\n');
-        el.setRangeText(out, s, e, 'end');
+        el.setRangeText(out, s, e, 'end'); el.dispatchEvent(new Event('input'));
       } else {
         const sel = el.value.slice(s, e) || 'texto';
         const open = kind === 'l' ? '[' : val;
         el.setRangeText(open + sel + (kind === 'l' ? '](https://)' : val), s, e, 'end');
         el.setSelectionRange(s + open.length, s + open.length + sel.length);
+        el.dispatchEvent(new Event('input'));
       }
       el.focus();
     };
@@ -1836,9 +1836,9 @@
       const m = el.value.slice(start, pos).match(/^(\s*)([-*] \[[ xX]\] |[-*] |(\d+)\. )(.*)$/);
       if (!m) return;
       ev.preventDefault();
-      if (!m[4].trim()) { el.setRangeText('', start, pos, 'end'); return; }
+      if (!m[4].trim()) { el.setRangeText('', start, pos, 'end'); el.dispatchEvent(new Event('input')); return; }
       const next = m[3] ? (Number(m[3]) + 1) + '. ' : m[2].replace(/\[[xX]\]/, '[ ]');
-      el.setRangeText('\n' + m[1] + next, pos, pos, 'end');
+      el.setRangeText('\n' + m[1] + next, pos, pos, 'end'); el.dispatchEvent(new Event('input'));
     });
   }
 
@@ -1943,6 +1943,10 @@
           <select id="cfgTheme">${[['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Automático']].map(([v, l]) => `<option value="${v}" ${v === themePref() ? 'selected' : ''}>${l}</option>`).join('')}</select>
         </div>
         <div class="field">
+          <label for="cfgAccent">Color de énfasis</label>
+          <select id="cfgAccent">${['Rojo', 'Azul', 'Verde', 'Naranja', 'Morado', 'Amarillo'].map((l) => `<option value="${l.toLowerCase()}" ${l.toLowerCase() === document.documentElement.dataset.accent ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="field">
           <label for="cfgUrl">URL de la Web App de Apps Script</label>
           <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.config.apiUrl || '')}" />
         </div>
@@ -2010,6 +2014,48 @@
     backdrop.classList.remove('hidden');
     armBack();
     sheet.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
+    addTextUndo(sheet);
+  }
+
+  // Boton "deshacer" en las ventanas con texto (notas, tareas y eventos).
+  function addTextUndo(sheet) {
+    const fields = Array.from(sheet.querySelectorAll('textarea, input[type="text"], input:not([type])'));
+    const header = sheet.querySelector('.sheet-header');
+    if (!fields.length || !header) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn undo-btn';
+    btn.textContent = '↶';
+    btn.title = 'Deshacer';
+    btn.setAttribute('aria-label', 'Deshacer');
+    btn.disabled = true;
+    header.insertBefore(btn, header.querySelector('[data-close-modal]'));
+    const stack = [];
+    let undoing = false, lastAt = 0, lastKind = '', lastEl = null;
+    fields.forEach((el) => {
+      let prev = el.value;
+      // el valor puede rellenarse despues de abrir la ventana
+      el.addEventListener('focus', () => { prev = el.value; });
+      el.addEventListener('input', (ev) => {
+        if (undoing) { prev = el.value; return; }
+        const kind = (ev.inputType || 'format').replace(/(Backward|Forward)$/, '');
+        const now = Date.now();
+        if (el !== lastEl || kind !== lastKind || kind === 'format' || now - lastAt > 900) stack.push([el, prev]);
+        lastEl = el; lastKind = kind; lastAt = now; prev = el.value;
+        btn.disabled = false;
+      });
+    });
+    btn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    btn.addEventListener('click', () => {
+      const step = stack.pop();
+      if (!step) return;
+      undoing = true;
+      step[0].value = step[1];
+      step[0].dispatchEvent(new Event('input'));
+      undoing = false;
+      lastEl = null;
+      btn.disabled = !stack.length;
+    });
   }
 
   function closeModal() {
@@ -2025,8 +2071,9 @@
 
   function init() {
     document.addEventListener('change', (e) => {
-      if (e.target.id !== 'cfgTheme') return;
-      try { localStorage.setItem('atrabajar-theme', e.target.value); } catch (err) { /* sin almacenamiento */ }
+      const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
+      if (!key) return;
+      try { localStorage.setItem(key, e.target.value); } catch (err) { /* sin almacenamiento */ }
       window.applyTheme && window.applyTheme();
     });
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -2034,7 +2081,11 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    document.getElementById('btnToday').addEventListener('click', () => scrollToToday());
+    document.getElementById('btnToday').addEventListener('click', () => {
+      if (state.tab !== 'agenda') { switchTab('agenda'); return; }
+      state.viewDate = null;
+      scrollToToday();
+    });
     document.getElementById('btnRefresh').addEventListener('click', () => syncAll(true));
     document.getElementById('btnSettings').addEventListener('click', openSettingsModal);
 
