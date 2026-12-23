@@ -1174,3 +1174,25 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .search-hit { display:block; width:100%; text-align:left; padding:9px 0; border-bottom:1px solid var(--border); }
 .search-hit span { display:block; font-size:15px; }
 .search-hit small { color:var(--text-muted); }
+
+/* v15 */
+:root { --today:#e6eff8; }
+:root[data-theme="dark"] { --today:#303b4b; }
+/* barra semanal y circulos con aire */
+.week-strip { height:80px; padding:6px 0; }
+.week-day { gap:3px; }
+.week-day b { width:32px; height:32px; line-height:32px; }
+.week-day i { margin-top:2px; flex:none; }
+.day-block { scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top) + 80px); gap:10px; padding-top:12px; padding-bottom:12px; }
+.day-gutter { gap:5px; }
+/* dias libres: igual que el resto */
+.free-halves { display:block; margin:0; }
+/* hoy, con un velo de color */
+.day-block.is-today { background:var(--today); }
+.day-block.is-today:not(.task-day) .day-gutter::after { content:'hoy'; font-size:11px; font-weight:700; color:var(--accent); }
+/* notas */
+.notes-toolbar { justify-content:flex-end; flex-wrap:nowrap; }
+.notes-toolbar button { flex:0 0 auto; min-height:36px; font-size:13px; }
+/* el buscador se abre como ventana sobre la app */
+.modal-backdrop:has(#globalSearch) { align-items:flex-start; }
+.sheet:has(#globalSearch) { width:100%; height:100dvh; max-height:100dvh; border-radius:0; padding-top:env(safe-area-inset-top); }

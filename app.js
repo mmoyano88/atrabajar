@@ -814,7 +814,7 @@
     const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes' };
     document.getElementById(map[tab]).classList.add('is-active');
     renderActive();
-    if (tab === 'agenda') scrollToToday('auto');
+    if (tab === 'agenda') { state.viewDate = null; scrollToToday('auto'); }
     else window.scrollTo(0, 0);
     armBack();
   }
@@ -956,18 +956,16 @@
       if (on) current = b;
     });
     if (!current) return;
+    state.viewDate = date;
     // La semana (lunes a domingo) del dia marcado siempre a la vista.
     const left = Array.from(strip.children).indexOf(current.parentNode) * strip.clientWidth;
-    if (Math.abs(strip.scrollLeft - left) < 2 || state.stripTarget === left) return;
-    state.stripTarget = left;
-    strip.scrollTo({ left, behavior: 'smooth' });
+    if (Math.abs(strip.scrollLeft - left) > 1) strip.scrollLeft = left;
   }
 
   const mondayOf = (d) => addDays(d, -((parseYmd(d).getDay() + 6) % 7));
 
   function renderWeekStrip(hasItems) {
     const strip = document.getElementById('weekStrip');
-    const keep = strip.scrollLeft;
     const today = todayYmd();
     let html = '';
     for (let monday = mondayOf(state.rangeStart); monday <= state.rangeEnd; monday = addDays(monday, 7)) {
@@ -981,9 +979,8 @@
       html += '</div>';
     }
     strip.innerHTML = html;
-    strip.scrollLeft = keep || (daysBetween(mondayOf(state.rangeStart), mondayOf(today)) / 7) * strip.clientWidth;
-    state.stripTarget = null;
-    strip.ontouchstart = () => { state.stripTarget = null; };
+    const shown = state.viewDate && state.viewDate >= state.rangeStart ? state.viewDate : today;
+    strip.scrollLeft = (daysBetween(mondayOf(state.rangeStart), mondayOf(shown)) / 7) * strip.clientWidth;
     strip.querySelectorAll('[data-week-date]').forEach((b) => b.addEventListener('click', () => {
       const block = document.getElementById(`day-${b.dataset.weekDate}`);
       if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2059,10 +2056,6 @@
 
     window.addEventListener('scroll', () => requestAnimationFrame(markViewing), { passive: true });
     document.getElementById('btnTags').addEventListener('click', openTagsModal);
-    document.getElementById('notesSearch').addEventListener('input', (e) => {
-      state.notesQuery = e.target.value;
-      renderNotes();
-    });
     document.getElementById('btnToggleArchived').addEventListener('click', () => {
       state.showArchivedNotes = !state.showArchivedNotes;
       renderNotes();
