@@ -801,7 +801,7 @@
   // --- Navegacion ---
   function switchTab(tab) {
     state.tab = tab;
-    const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas' };
+    const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
     document.getElementById('headerTitle').textContent = titles[tab] || 'Agenda';
 
     document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -810,9 +810,10 @@
     document.querySelectorAll('.view-panel').forEach((panel) => {
       panel.classList.remove('is-active');
     });
-    const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes' };
+    const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes', time: 'viewTime' };
     document.getElementById(map[tab]).classList.add('is-active');
     movePill();
+    window.Tiempo.show();
     renderActive();
     if (tab === 'agenda') { state.viewDate = null; scrollToToday('auto'); }
     else window.scrollTo(0, 0);
@@ -820,7 +821,8 @@
   }
 
   function renderActive() {
-    if (state.tab === 'agenda') renderAgenda();
+    if (state.tab === 'time') window.Tiempo.render();
+    else if (state.tab === 'agenda') renderAgenda();
     else if (state.tab === 'tasks') renderTasks();
     else renderNotes();
   }
@@ -1213,6 +1215,7 @@
     });
 
     if (isEdit) {
+      window.Tiempo.attach({ tipo: 'event', id: ev.id, titulo: ev.title });
       document.getElementById('btnDeleteEv').addEventListener('click', async () => {
         if (!confirm('Eliminar este evento de Multimedia?')) return;
         if (state.isDemo) {
@@ -1450,6 +1453,7 @@
     });
 
     if (isEdit) {
+      window.Tiempo.attach({ tipo: 'task', id: existing.id, titulo: existing.title });
       document.getElementById('btnDeleteTask').addEventListener('click', async () => {
         if (!confirm('Eliminar esta tarea?')) return;
         if (state.isDemo) {
@@ -2099,6 +2103,7 @@
   function init() {
     window.addEventListener('resize', movePill);
     requestAnimationFrame(movePill);
+    window.Tiempo.init({ state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
     document.addEventListener('change', (e) => {
       const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
       if (!key) return;
@@ -2122,6 +2127,7 @@
     document.getElementById('fabAdd').addEventListener('click', () => {
       if (state.tab === 'agenda') openAddChooser(state.viewDate || todayYmd());
       else if (state.tab === 'tasks') openTaskModal();
+      else if (state.tab === 'time') window.Tiempo.newJob();
       else openNoteEditModal();
     });
 

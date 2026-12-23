@@ -75,8 +75,11 @@
       </div>
       <div class="notes-grid" id="notesContainer"></div>
     </section>
+
+    <section class="view-panel" id="viewTime"></section>
   </main>
 
+  <button class="run-bar hidden" id="runBar"></button>
   <button class="fab-today" id="btnToday" title="Ir a hoy" aria-label="Ir a hoy">hoy</button>
   <button class="fab" id="fabAdd" aria-label="Anadir">+</button>
 
@@ -99,6 +102,10 @@
       </svg>
       <span>Notas</span>
     </button>
+    <button class="nav-item" data-tab="time">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>
+      <span>Tiempo</span>
+    </button>
   </nav>
 
   <!-- Modal raiz reutilizable -->
@@ -108,6 +115,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
+  <script src="./tiempo.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
