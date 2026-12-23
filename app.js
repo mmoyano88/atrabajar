@@ -2084,12 +2084,16 @@
 
   function movePill() {
     const nav = document.querySelector('.bottom-nav');
-    const icon = nav && nav.querySelector('.nav-item.is-active svg');
-    if (!icon) return;
-    const a = icon.getBoundingClientRect(), b = nav.getBoundingClientRect();
+    const item = nav && nav.querySelector('.nav-item.is-active');
+    if (!item) return;
+    // abarca icono y texto
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    const a = range.getBoundingClientRect ? range.getBoundingClientRect() : item.getBoundingClientRect();
+    const b = nav.getBoundingClientRect();
     let pill = nav.querySelector('.nav-pill');
     if (!pill) { pill = document.createElement('span'); pill.className = 'nav-pill'; nav.prepend(pill); }
-    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 29}px, ${a.top - b.top + a.height / 2 - 16}px)`;
+    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 42}px, ${a.top - b.top + a.height / 2 - 27}px)`;
   }
 
   function init() {
