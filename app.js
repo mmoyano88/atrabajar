@@ -812,6 +812,7 @@
     });
     const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes' };
     document.getElementById(map[tab]).classList.add('is-active');
+    movePill();
     renderActive();
     if (tab === 'agenda') { state.viewDate = null; scrollToToday('auto'); }
     else window.scrollTo(0, 0);
@@ -1845,7 +1846,9 @@
 
   // --- Etiquetas ---
   const splitTags = (v) => String(v).split(',').map((t) => t.trim()).filter(Boolean);
-  const allTags = () => [...new Set((state.data.notes || []).flatMap((n) => n.etiquetas || []))].sort((a, b) => a.localeCompare(b, 'es'));
+  const savedTags = () => { try { return JSON.parse(localStorage.getItem('atrabajar-tags')) || []; } catch (e) { return []; } };
+  const saveTags = (tags) => { try { localStorage.setItem('atrabajar-tags', JSON.stringify([...new Set(tags)])); } catch (e) { /* sin almacenamiento */ } };
+  const allTags = () => [...new Set([...savedTags(), ...(state.data.notes || []).flatMap((n) => n.etiquetas || [])])].sort((a, b) => a.localeCompare(b, 'es'));
 
   function bindTagPicker() {
     const input = document.getElementById('ntTags');
@@ -1867,6 +1870,7 @@
 
   // Renombrar (o fusionar) y quitar etiquetas en todas las notas. next = '' la quita.
   function replaceTag(old, next) {
+    saveTags(savedTags().map((t) => (t === old ? next : t)).filter(Boolean));
     state.data.notes.filter((n) => (n.etiquetas || []).includes(old)).forEach((n) => {
       const before = clone(n);
       const etiquetas = [...new Set(n.etiquetas.map((t) => (t === old ? next : t)).filter(Boolean))];
@@ -1887,7 +1891,15 @@
       </div>`).join('');
     openModal(`
       <div class="sheet-header"><h2 class="sheet-title">Etiquetas</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
-      <div class="sheet-body">${rows || '<div class="empty-state">Aún no hay etiquetas. Añádelas al editar una nota.</div>'}</div>`);
+      <div class="sheet-body"><form class="add-row" id="newTag"><input class="search-input" id="newTagName" placeholder="Nueva etiqueta" aria-label="Nueva etiqueta" /><button class="btn-primary">Crear</button></form>${rows}</div>`);
+    document.getElementById('newTag').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('newTagName').value.replace(/,/g, '').trim();
+      if (!name) return;
+      saveTags([...savedTags(), name]);
+      renderNotes();
+      openTagsModal();
+    });
     document.querySelectorAll('#modalSheet .outbox-row').forEach((r) => {
       const input = r.querySelector('input');
       const old = input.dataset.old;
@@ -2070,7 +2082,19 @@
     try { return localStorage.getItem('atrabajar-theme') || 'light'; } catch (e) { return 'light'; }
   }
 
+  function movePill() {
+    const nav = document.querySelector('.bottom-nav');
+    const icon = nav && nav.querySelector('.nav-item.is-active svg');
+    if (!icon) return;
+    const a = icon.getBoundingClientRect(), b = nav.getBoundingClientRect();
+    let pill = nav.querySelector('.nav-pill');
+    if (!pill) { pill = document.createElement('span'); pill.className = 'nav-pill'; nav.prepend(pill); }
+    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 29}px, ${a.top - b.top + a.height / 2 - 16}px)`;
+  }
+
   function init() {
+    window.addEventListener('resize', movePill);
+    requestAnimationFrame(movePill);
     document.addEventListener('change', (e) => {
       const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
       if (!key) return;
