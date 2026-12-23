@@ -1219,3 +1219,10 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .undo-btn { font-size:24px; margin-left:auto; }
 .undo-btn:disabled { opacity:.3; }
 @media (min-width:900px) { .fab-today { right:35px; bottom:98px; } }
+
+/* v17: barra de notas en una fila, como los filtros de Tareas */
+.notes-bar { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.notes-bar .chip-row { flex:1; min-width:0; overflow-x:auto; flex-wrap:nowrap; margin:0; padding-top:0; padding-bottom:0; }
+.notes-bar .chip { flex:none; }
+.round-btn { flex:none; width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:1px solid var(--border-strong); color:var(--text-muted); }
+.round-btn.is-active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }

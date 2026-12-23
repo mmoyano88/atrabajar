@@ -1580,7 +1580,8 @@
     const tagNames = allTags();
     if (!tagNames.includes(state.tagFilter)) state.tagFilter = '';
     const tagRow = document.getElementById('noteTagChips');
-    tagRow.innerHTML = tagNames.length ? ['', ...tagNames].map((t) => `<button class="chip ${t === state.tagFilter ? 'is-active' : ''}" data-filter-tag="${esc(t)}">${t ? '#' + esc(t) : 'Todas'}</button>`).join('') : '';
+    tagRow.innerHTML = ['', ...tagNames].map((t) => `<button class="chip ${t === state.tagFilter ? 'is-active' : ''}" data-filter-tag="${esc(t)}">${t ? '#' + esc(t) : 'Todas'}</button>`).join('');
+    document.getElementById('btnToggleArchived').classList.toggle('is-active', Boolean(state.showArchivedNotes));
     tagRow.querySelectorAll('[data-filter-tag]').forEach((b) => b.addEventListener('click', () => {
       state.tagFilter = b.dataset.filterTag;
       renderNotes();

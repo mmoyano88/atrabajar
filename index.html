@@ -68,11 +68,11 @@
 
     <!-- NOTAS -->
     <section class="view-panel" id="viewNotes">
-      <div class="notes-toolbar">
-        <button class="btn-secondary" id="btnTags">Etiquetas</button>
-        <button class="btn-secondary" id="btnToggleArchived" title="Mostrar archivadas">Archivadas</button>
+      <div class="notes-bar">
+        <div class="chip-row" id="noteTagChips"></div>
+        <button class="round-btn" id="btnTags" title="Editar etiquetas" aria-label="Editar etiquetas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1"/></svg></button>
+        <button class="round-btn" id="btnToggleArchived" title="Mostrar archivadas" aria-label="Mostrar archivadas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/></svg></button>
       </div>
-      <div class="chip-row" id="noteTagChips"></div>
       <div class="notes-grid" id="notesContainer"></div>
     </section>
   </main>
