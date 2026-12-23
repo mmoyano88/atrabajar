@@ -3,7 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#faf9f6" />
+  <script>
+    window.applyTheme = function () {
+      var p = 'light'; try { p = localStorage.getItem('atrabajar-theme') || p; } catch (e) {}
+      if (p === 'auto') p = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = p;
+      document.querySelector('meta[name="theme-color"]').content = p === 'dark' ? '#272b33' : '#faf9f6';
+    };
+    window.applyTheme();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', window.applyTheme);
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Agenda Multimedia</title>
@@ -20,6 +30,9 @@
     </div>
     <div class="header-actions">
       <button class="icon-btn text-pill" id="btnToday" title="Ir a hoy">Hoy</button>
+      <button class="icon-btn" id="btnSearch" title="Buscar" aria-label="Buscar">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </button>
       <button class="icon-btn" id="btnRefresh" title="Actualizar" aria-label="Actualizar">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
@@ -50,7 +63,6 @@
     <section class="view-panel" id="viewTasks">
       <div class="chip-row" id="taskListChips"></div>
       <div id="tasksContainer"></div>
-      <form class="quick-task" id="quickTask"><input id="quickTaskInput" type="text" placeholder="Añadir tarea…" aria-label="Añadir tarea" enterkeyhint="send" autocomplete="off" /></form>
     </section>
 
     <!-- NOTAS -->

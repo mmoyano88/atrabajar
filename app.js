@@ -729,7 +729,65 @@
       pill.classList.add('is-syncing');
     } else {
       pill.textContent = 'Multimedia';
+      pill.classList.add('is-online');
     }
+  }
+
+  function showUndo(msg, undo) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = 'toast has-action';
+    const btn = document.createElement('button');
+    btn.textContent = 'Deshacer';
+    btn.addEventListener('click', () => { el.classList.add('hidden'); undo(); });
+    el.appendChild(btn);
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.add('hidden'), 6000);
+  }
+
+  function openAddChooser(date) {
+    openModal(`
+      <div class="sheet-header"><h2 class="sheet-title">Añadir el ${formatDayPretty(date)}</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
+      <div class="sheet-body chooser"><button class="btn-primary" id="addEvent">Evento</button><button class="btn-secondary" id="addTask">Tarea</button></div>`);
+    document.getElementById('addEvent').addEventListener('click', () => openEventModal({ startDate: date }));
+    document.getElementById('addTask').addEventListener('click', () => {
+      openTaskModal();
+      const due = document.getElementById('tkDue');
+      if (due) due.value = date;
+    });
+  }
+
+  // 3. buscador unico: eventos cargados, tareas y notas (sin distinguir tildes).
+  const plain = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  function openSearchModal() {
+    openModal(`
+      <div class="sheet-header"><input id="globalSearch" class="search-input" type="search" placeholder="Buscar en todo…" aria-label="Buscar en todo" autocomplete="off" /><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
+      <div class="sheet-body" id="searchResults"></div>`);
+    const input = document.getElementById('globalSearch');
+    const box = document.getElementById('searchResults');
+    input.addEventListener('input', () => {
+      const q = plain(input.value.trim());
+      if (q.length < 2) { box.innerHTML = ''; return; }
+      const has = (...f) => plain(f.join(' ')).includes(q);
+      const lists = state.data.taskLists || [];
+      const groups = [
+        ['Eventos', (state.data.events || []).filter((e) => has(e.title, e.location, e.description, e.calendarName))
+          .sort((a, b) => a.startDate.localeCompare(b.startDate))
+          .map((e) => ({ title: e.title, meta: [formatDayPretty(e.startDate), e.location].filter(Boolean).join(' · '), open: () => (e.isTarget ? openEventModal(e) : openReadOnlyEventModal(e)) }))],
+        ['Tareas', lists.flatMap((l) => (state.data.tasksByList[l.id] || []).filter((t) => has(t.title, t.notes, l.title))
+          .map((t) => ({ title: t.title, meta: [l.title, t.due && formatDayPretty(t.due), t.completed && 'completada'].filter(Boolean).join(' · '), open: () => openTaskModal(Object.assign(t, { taskListId: l.id })) })))],
+        ['Notas', (state.data.notes || []).filter((n) => has(n.titulo, n.subtitulo, n.cuerpo_md, (n.etiquetas || []).join(' ')))
+          .map((n) => ({ title: n.titulo, meta: n.archivada ? 'archivada' : (n.etiquetas || []).join(', '), open: () => openNoteViewModal(n) }))],
+      ];
+      const hits = [];
+      box.innerHTML = groups.filter(([, rows]) => rows.length).map(([name, rows]) => `<div class="task-section-title">${name}</div>` + rows.map((r) => {
+        hits.push(r);
+        return `<button class="search-hit" data-hit="${hits.length - 1}"><span>${esc(r.title)}</span><small>${esc(r.meta)}</small></button>`;
+      }).join('')).join('') || '<div class="empty-state">Sin resultados.</div>';
+      box.querySelectorAll('[data-hit]').forEach((b) => b.addEventListener('click', () => hits[b.dataset.hit].open()));
+    });
+    input.focus();
   }
 
   function toast(msg, isError = false) {
@@ -844,40 +902,24 @@
       const tasksHtml = dayTasks.map((t) => `<div class="day-task" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
       const alt = Math.abs(daysBetween('2026-01-01', d)) % 2 ? 'is-alt' : '';
 
-      if (isEmpty) {
-        parts.push(`
-          <div class="day-block is-free ${alt} ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}" id="day-${d}">
-            <div class="day-row-header">
-              <div class="day-label-wrap"><span class="day-weekday">${weekday}</span><span class="day-date">${formatDayPretty(d)}</span>${isToday ? '<span class="today-badge">Hoy</span>' : ''}<span class="day-free">libre</span></div>
-              <button class="day-add-btn" data-add-date="${d}" aria-label="Anadir evento el ${d}">+</button>
-            </div>
-            <div class="day-half"><span class="half-icon" title="Mañana">☀︎</span></div>
-            <div class="day-half is-pm"><span class="half-icon" title="Tarde">☾</span></div>
-          </div>`);
-        continue;
-      }
-
+      const dt = parseYmd(d);
+      const halfRow = (i, html, pm) => `<div class="day-half ${pm ? 'is-pm' : ''}"><span class="half-icon">${i}</span>${html ? `<div class="day-events">${html}</div>` : ''}</div>`;
+      const body = isEmpty
+        ? `<div class="free-halves">${halfRow('☀︎', '')}${halfRow('☾', '', true)}</div>`
+        : `<div class="day-events">${part(0)}${tasksHtml}</div>${halfRow('☀︎', part(1))}${halfRow('☾', part(2), true)}`;
       parts.push(`
-        <div class="day-block ${alt} ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''} ${isEmpty ? 'is-empty' : ''}" id="day-${d}">
-          <div class="day-row-header">
-            <div class="day-label-wrap">
-              <span class="day-weekday">${weekday}</span>
-              <span class="day-date">${formatDayPretty(d)}</span>
-              ${isToday ? '<span class="today-badge">Hoy</span>' : ''}
-            </div>
-            <button class="day-add-btn" data-add-date="${d}" title="Anadir evento el ${d}" aria-label="Anadir evento">+</button>
-          </div>
-          <div class="day-events">${part(0)}${tasksHtml}</div>
-          <div class="day-half"><span class="half-icon" title="Mañana">☀︎</span><div class="day-events">${part(1)}</div></div>
-          <div class="day-half is-pm"><span class="half-icon" title="Tarde">☾</span><div class="day-events">${part(2)}</div></div>
-        </div>
-      `);
+        <div class="day-block ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}" id="day-${d}">
+          <button class="day-gutter" data-add-date="${d}" aria-label="Añadir evento el ${formatDayPretty(d)}">
+            <span class="day-weekday">${weekday}</span><span class="day-date">${dt.getDate()}</span>${dt.getDate() === 1 ? `<span class="day-weekday">${MONTHS[dt.getMonth()]}</span>` : ''}
+          </button>
+          <div class="day-body">${body}</div>
+        </div>`);
     }
 
     container.innerHTML = parts.join('');
     renderWeekStrip((d) => Boolean((byDay[d] || []).length || (tasksByDay[d] || []).length));
     container.querySelectorAll('[data-add-date]').forEach((btn) => {
-      btn.addEventListener('click', () => openEventModal({ startDate: btn.dataset.addDate }));
+      btn.addEventListener('click', () => openAddChooser(btn.dataset.addDate));
     });
     container.querySelectorAll('[data-agenda-check]').forEach((btn) => {
       btn.addEventListener('click', () => toggleTask(btn.dataset.agendaCheck));
@@ -906,6 +948,7 @@
     const block = Array.from(document.querySelectorAll('#dayList .day-block')).find((el) => el.getBoundingClientRect().bottom > limit);
     if (!block) return;
     const date = block.id.slice(4);
+    document.getElementById('headerTitle').textContent = MONTHS_FULL[parseYmd(date).getMonth()];
     let current = null;
     strip.querySelectorAll('[data-week-date]').forEach((b) => {
       const on = b.dataset.weekDate === date;
@@ -1250,19 +1293,17 @@
     const completed = tasks.filter((t) => t.completed);
 
     const byDate = pending.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (a.position || '').localeCompare(b.position || ''));
-    const groupName = (due) => {
-      if (!due) return 'Sin fecha';
-      if (due < today) return 'Atrasadas';
-      if (due === today) return 'Hoy';
-      const label = `${WEEKDAYS[parseYmd(due).getDay()].toLowerCase()} ${formatDayPretty(due)}`;
-      return due === addDays(today, 1) ? `Mañana, ${label}` : label;
-    };
     const groups = new Map();
     byDate.forEach((t) => {
-      const name = groupName(t.due);
-      if (!groups.has(name)) groups.set(name, []);
-      groups.get(name).push(t);
+      const key = t.due || '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
     });
+    const gutter = (due) => {
+      if (!due) return '<span class="day-weekday">sin<br>fecha</span>';
+      const dt = parseYmd(due);
+      return `<span class="day-weekday">${WEEKDAYS[dt.getDay()].toLowerCase()}</span><span class="day-date">${dt.getDate()}</span><span class="day-weekday">${MONTHS[dt.getMonth()]}</span>`;
+    };
 
     const renderRow = (t) => `
       <div class="task-item ${t.completed ? 'is-completed' : ''}" style="--list:${listColor(t.taskListId)}">
@@ -1284,8 +1325,8 @@
     if (!pending.length && !completed.length) {
       html = '<div class="empty-state">Esta lista esta vacia. Pulsa + para anadir una tarea.</div>';
     } else {
-      groups.forEach((rows, name) => {
-        html += `<div class="task-section-title ${name === 'Atrasadas' ? 'is-overdue' : ''}">${name}</div><div class="task-list">${rows.map(renderRow).join('')}</div>`;
+      groups.forEach((rows, due) => {
+        html += `<div class="day-block task-day ${due && due < today ? 'is-overdue' : ''} ${due === today ? 'is-today' : ''}"><div class="day-gutter">${gutter(due)}</div><div class="day-body">${rows.map(renderRow).join('')}</div></div>`;
       });
       if (completed.length) {
         html += `<button class="collapse-btn" id="btnToggleCompleted"><span>Completadas (${completed.length})</span><span>${state.showCompletedTasks ? '▲' : '▼'}</span></button>`;
@@ -1316,26 +1357,11 @@
     });
   }
 
-  function quickAddTask(e) {
-    e.preventDefault();
-    const input = document.getElementById('quickTaskInput');
-    const title = input.value.trim();
-    const lists = state.data.taskLists || [];
-    const listId = state.selectedTaskListId || (lists[0] && lists[0].id);
-    if (!title || !listId) return;
-    const local = {
-      id: newTempId(), taskListId: listId, title, notes: '', due: '',
-      status: 'needsAction', completed: false, completedAt: '', parent: '', position: '', updated: '',
-    };
-    input.value = '';
-    if (state.isDemo) { putLocal('task', listId, local); renderTasks(); return; }
-    queueCreate('task', listId, local, { taskListId: listId, title, due: '', notes: '' });
-  }
-
   function toggleTask(taskId) {
     const listId = Object.keys(state.data.tasksByList).find((k) => state.data.tasksByList[k].some((t) => t.id === taskId));
     const target = listId && state.data.tasksByList[listId].find((t) => t.id === taskId);
     if (!target) return;
+    if (!target.completed) showUndo('Tarea completada', () => toggleTask(taskId));
     const nextVal = !target.completed;
 
     if (state.isDemo) {
@@ -1916,6 +1942,10 @@
       </div>
       <div class="sheet-body">
         <div class="field">
+          <label for="cfgTheme">Apariencia</label>
+          <select id="cfgTheme">${[['light', 'Claro'], ['dark', 'Oscuro'], ['auto', 'Automático']].map(([v, l]) => `<option value="${v}" ${v === themePref() ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="field">
           <label for="cfgUrl">URL de la Web App de Apps Script</label>
           <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.config.apiUrl || '')}" />
         </div>
@@ -1991,7 +2021,17 @@
   }
 
   // --- Arranque ---
+  const MONTHS_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  function themePref() {
+    try { return localStorage.getItem('atrabajar-theme') || 'light'; } catch (e) { return 'light'; }
+  }
+
   function init() {
+    document.addEventListener('change', (e) => {
+      if (e.target.id !== 'cfgTheme') return;
+      try { localStorage.setItem('atrabajar-theme', e.target.value); } catch (err) { /* sin almacenamiento */ }
+      window.applyTheme && window.applyTheme();
+    });
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -2001,8 +2041,9 @@
     document.getElementById('btnRefresh').addEventListener('click', () => syncAll(true));
     document.getElementById('btnSettings').addEventListener('click', openSettingsModal);
 
+    document.getElementById('btnSearch').addEventListener('click', openSearchModal);
     document.getElementById('fabAdd').addEventListener('click', () => {
-      if (state.tab === 'agenda') openEventModal({ startDate: todayYmd() });
+      if (state.tab === 'agenda') openAddChooser(state.viewDate || todayYmd());
       else if (state.tab === 'tasks') openTaskModal();
       else openNoteEditModal();
     });
@@ -2017,7 +2058,6 @@
     });
 
     window.addEventListener('scroll', () => requestAnimationFrame(markViewing), { passive: true });
-    document.getElementById('quickTask').addEventListener('submit', quickAddTask);
     document.getElementById('btnTags').addEventListener('click', openTagsModal);
     document.getElementById('notesSearch').addEventListener('input', (e) => {
       state.notesQuery = e.target.value;
