@@ -241,11 +241,18 @@
     </div>`;
   }
 
+  const dateCol = (p) => {
+    if (!p.date) return '';
+    const d = new Date(p.date + 'T12:00:00');
+    return `<span class="day-weekday">${A.WEEKDAYS[d.getDay()].toLowerCase()}</span><span class="day-date">${d.getDate()}</span><span class="day-weekday">${d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '')}</span>`;
+  };
+
   function card(p) {
     const on = running() && p.job && running().trabajoId === p.job.id;
     return `<div class="proj ${picked.has(p.key) ? 'is-picked' : ''}">
       ${selecting ? `<input type="checkbox" class="sel-box" tabindex="-1" ${picked.has(p.key) ? 'checked' : ''} aria-label="Seleccionar" />` : ''}
-      <button class="proj-main" data-open="${esc(p.key)}"><strong>${esc(p.title)}</strong><small>${when(p)}</small>${phaseBar(p.tramos)}</button>
+      <span class="proj-date">${dateCol(p)}</span>
+      <button class="proj-main" data-open="${esc(p.key)}"><strong>${esc(p.title)}</strong><small>${p.date ? p.time || '' : 'Sin fecha'}</small>${phaseBar(p.tramos)}</button>
       <b>${p.tramos.length ? dur(total(p.tramos)) : ''}</b>
       ${selecting ? '' : `<button class="proj-play" data-play="${esc(p.key)}" aria-label="${on ? 'Pausar' : 'Cronometrar'}">${on ? '❚❚' : '▶'}</button>`}
     </div>`;
@@ -284,8 +291,8 @@
       const p = find(b.dataset.play);
       if (running() && p.job && running().trabajoId === p.job.id) { stop(true); refresh(); } else openStart(p.key);
     }));
-    box.querySelectorAll('[data-tool="clean"]').forEach((b) => b.addEventListener('click', () => {
-      if (!confirm(`¿Borrar ${old.length} proyectos pasados hace más de una semana y sin tiempo? No se borran del calendario ni de Tasks.`)) return;
+    box.querySelectorAll('[data-tool="clean"]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await A.ask(`¿Borrar ${old.length} proyectos pasados hace más de una semana y sin tiempo? No se borran del calendario ni de Tasks.`))) return;
       old.forEach(erase);
       refresh();
     }));
@@ -299,16 +306,16 @@
     render();
   }
 
-  function batch(tool) {
+  async function batch(tool) {
     if (!selecting) return;
     const chosen = projects().filter((p) => picked.has(p.key));
     if (tool === 'all') { projects().filter((p) => p.view === view).forEach((p) => picked.add(p.key)); render(); return; }
     if (tool === 'merge') {
-      if (!confirm(`¿Unir ${chosen.length} proyectos en una sola tarjeta?`)) return;
+      if (!(await A.ask(`¿Unir ${chosen.length} proyectos en una sola tarjeta?`))) return;
       merge(chosen);
     }
     if (tool === 'erase') {
-      if (!confirm(`¿Borrar ${chosen.length} del control de tiempo? No se borran del calendario ni de Tasks.`)) return;
+      if (!(await A.ask(`¿Borrar ${chosen.length} del control de tiempo? No se borran del calendario ni de Tasks.`))) return;
       chosen.forEach(erase);
     }
     selecting = false;
@@ -396,12 +403,12 @@
     document.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', () => { split(p, b.dataset.split); refresh(); openJob(p.job.id); }));
     $('tmStart').addEventListener('click', () => openStart(p.key));
     document.querySelectorAll('[data-part]').forEach((b) => b.addEventListener('click', () => openStart(p.key, b.dataset.part)));
-    $('tmDelete').addEventListener('click', () => {
-      if (!confirm('¿Borrar este proyecto y sus tiempos? El evento o la tarea no se borran.')) return;
+    $('tmDelete').addEventListener('click', async () => {
+      if (!(await A.ask('¿Borrar este proyecto y sus tiempos? El evento o la tarea no se borran.'))) return;
       erase(p); A.closeModal(); refresh();
     });
-    $('tmToggle').addEventListener('click', () => {
-      if (!p.done && !confirm('¿Completar el proyecto?')) return;
+    $('tmToggle').addEventListener('click', async () => {
+      if (!p.done && !(await A.ask('¿Completar el proyecto?'))) return;
       setDone(p, !p.done);
       view = p.done ? 'En curso' : 'Completados';
       A.closeModal(); refresh();
@@ -430,7 +437,7 @@
       if ($('tmPart')) assign(jobId, t.id, $('tmPart').value);
       refresh(); openJob(jobId);
     });
-    if ($('trDel')) $('trDel').addEventListener('click', () => { if (confirm('¿Eliminar este tramo?')) { remove('tramos', t.id); refresh(); openJob(jobId); } });
+    if ($('trDel')) $('trDel').addEventListener('click', async () => { if ((await A.ask('¿Eliminar este tramo?'))) { remove('tramos', t.id); refresh(); openJob(jobId); } });
   }
 
   window.Tiempo = {

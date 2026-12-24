@@ -879,7 +879,7 @@
                 <span class="event-title">${esc(ev.title)}${multiChip}${syncMark('event', ev.id)}</span>
                 <span class="event-time">${esc(timeStr)}</span>
               </div>
-              ${ev.location ? `<div class="event-meta"><span>📍 ${esc(ev.location)}</span></div>` : ''}
+              ${ev.location ? `<div class="event-meta"><span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:4px" aria-hidden="true"><path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2"/></svg>${esc(ev.location)}</span></div>` : ''}
             </button>`;
         }
 
@@ -1228,7 +1228,7 @@
     if (isEdit) {
       window.Tiempo.attach({ tipo: 'event', id: ev.id, titulo: ev.title });
       document.getElementById('btnDeleteEv').addEventListener('click', async () => {
-        if (!confirm('Eliminar este evento de Multimedia?')) return;
+        if (!(await ask('Eliminar este evento de Multimedia?'))) return;
         if (state.isDemo) {
           state.data.events = state.data.events.filter((x) => x.id !== ev.id);
           closeModal();
@@ -1466,7 +1466,7 @@
     if (isEdit) {
       window.Tiempo.attach({ tipo: 'task', id: existing.id, titulo: existing.title });
       document.getElementById('btnDeleteTask').addEventListener('click', async () => {
-        if (!confirm('Eliminar esta tarea?')) return;
+        if (!(await ask('Eliminar esta tarea?'))) return;
         if (state.isDemo) {
           state.data.tasksByList[listId] = (state.data.tasksByList[listId] || []).filter((x) => x.id !== task.id);
           closeModal();
@@ -1803,7 +1803,7 @@
 
     if (isEdit) {
       document.getElementById('btnDeleteNote').addEventListener('click', async () => {
-        if (!confirm('Eliminar esta nota de Google Sheets?')) return;
+        if (!(await ask('Eliminar esta nota de Google Sheets?'))) return;
         if (state.isDemo) {
           state.data.notes = state.data.notes.filter((n) => n.id !== note.id);
           closeModal();
@@ -1919,12 +1919,12 @@
     renderActive();
   }
 
-  function runBatch(kind) {
+  async function runBatch(kind) {
     if (kind === 'cancel') { clearSelection(); return; }
     const isTasks = state.tab === 'tasks';
     const count = selection.size;
     if (kind === 'delete') {
-      if (!confirm(`¿Eliminar ${count} ${isTasks ? 'tareas' : 'notas'}? No se puede deshacer.`)) return;
+      if (!(await ask(`¿Eliminar ${count} ${isTasks ? 'tareas' : 'notas'}? No se puede deshacer.`))) return;
       if (isTasks) {
         selectedTasks().forEach(({ t, listId }) => {
           if (state.isDemo) state.data.tasksByList[listId] = state.data.tasksByList[listId].filter((x) => x.id !== t.id);
@@ -2086,14 +2086,14 @@
         const next = input.value.replace(/,/g, '').trim();
         if (next && next !== old) { replaceTag(old, next); openTagsModal(); }
       });
-      r.querySelector('[data-del-tag]').addEventListener('click', () => {
-        if (confirm(`¿Quitar la etiqueta "${old}" de todas las notas?`)) { replaceTag(old, ''); openTagsModal(); }
+      r.querySelector('[data-del-tag]').addEventListener('click', async () => {
+        if ((await ask(`¿Quitar la etiqueta "${old}" de todas las notas?`))) { replaceTag(old, ''); openTagsModal(); }
       });
     });
   }
 
-  function deleteNote(note) {
-    if (!confirm('¿Eliminar esta nota?')) return;
+  async function deleteNote(note) {
+    if (!(await ask('¿Eliminar esta nota?'))) return;
     if (state.isDemo) state.data.notes = state.data.notes.filter((n) => n.id !== note.id);
     else queueDelete('note', null, clone(state.data.notes.find((n) => n.id === note.id) || note), { id: note.id });
     closeModal();
@@ -2108,10 +2108,10 @@
     const want = (state.tab !== 'agenda' ? 1 : 0) + (modalIsOpen() || isSelecting() ? 1 : 0);
     while (backDepth < want) history.pushState({ depth: ++backDepth }, '');
   }
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', async () => {
     backDepth = Math.max(0, backDepth - 1);
     if (modalIsOpen()) {
-      if (!document.getElementById('ntBody') || confirm('¿Cerrar sin guardar los cambios?')) closeModal();
+      if (!document.getElementById('ntBody') || (await ask('¿Cerrar sin guardar los cambios?'))) closeModal();
     } else if (isSelecting()) {
       clearSelection();
       window.Tiempo.batch('cancel');
@@ -2204,6 +2204,66 @@
   }
 
   // --- Modal helpers ---
+  // Aviso de confirmación propio (sustituye al del navegador).
+  function ask(text) {
+    return new Promise((done) => {
+      const box = document.createElement('div');
+      box.className = 'ask';
+      box.innerHTML = '<div role="alertdialog" aria-modal="true"><p></p><div><button class="btn-secondary">Cancelar</button><button class="btn-primary">Aceptar</button></div></div>';
+      box.querySelector('p').textContent = text;
+      const [no, yes] = box.querySelectorAll('button');
+      const end = (v) => { box.remove(); done(v); };
+      no.onclick = () => end(false);
+      yes.onclick = () => end(true);
+      document.body.appendChild(box);
+      no.focus();
+    });
+  }
+
+  // Cerrar a la izquierda; papelera y Guardar arriba; desplegables como botones.
+  function tidySheet(sheet) {
+    const header = sheet.querySelector('.sheet-header');
+    const footer = sheet.querySelector('.sheet-footer');
+    if (header && footer) {
+      const close = header.querySelector('[data-close-modal]');
+      if (close) header.prepend(close);
+      footer.querySelectorAll('[data-close-modal]').forEach((b) => b.remove());
+      const del = footer.querySelector('.btn-danger');
+      if (del) {
+        del.className = 'icon-btn hdr-del';
+        del.setAttribute('aria-label', 'Eliminar');
+        del.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+        header.appendChild(del);
+      }
+      const main = footer.querySelector(sheet.querySelector('#cfgUrl') ? '.btn-primary' : '#btnSaveEv, #btnSaveTask, #btnSaveNote, #btnEditNote, #trSave, #tmGo');
+      if (main) {
+        if (sheet.querySelector('#cfgUrl')) main.textContent = 'Guardar';
+        header.appendChild(main);
+      }
+      if (!footer.querySelector('button')) footer.remove();
+    }
+    ['cfgTheme', 'cfgAccent', 'tkList', 'trFase'].forEach((id) => {
+      const sel = sheet.querySelector('#' + id);
+      if (!sel) return;
+      const row = document.createElement('div');
+      row.className = 'chip-row pick-row';
+      Array.from(sel.options).forEach((o) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip' + (o.selected ? ' is-active' : '');
+        b.textContent = o.textContent;
+        b.onclick = () => {
+          sel.value = o.value;
+          row.querySelectorAll('.chip').forEach((x) => x.classList.toggle('is-active', x === b));
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        row.appendChild(b);
+      });
+      sel.style.display = 'none';
+      sel.after(row);
+    });
+  }
+
   function openModal(html) {
     const backdrop = document.getElementById('modalBackdrop');
     const sheet = document.getElementById('modalSheet');
@@ -2212,6 +2272,7 @@
     armBack();
     sheet.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
     addTextUndo(sheet);
+    tidySheet(sheet);
   }
 
   // Boton "deshacer" en las ventanas con texto (notas, tareas y eventos).
@@ -2284,7 +2345,7 @@
     window.addEventListener('resize', movePill);
     requestAnimationFrame(movePill);
     bindSelection();
-    window.Tiempo.init({ selBar, armBack, state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
+    window.Tiempo.init({ ask, selBar, armBack, state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
     document.addEventListener('change', (e) => {
       const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
       if (!key) return;

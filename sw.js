@@ -17,7 +17,7 @@
  * borran las cachés propias (prefijo "atrabajar-" y la antigua
  * "agenda-multimedia-v1"), nunca las de otras apps.
  */
-const VERSION = 'atrabajar-v28';
+const VERSION = 'atrabajar-v29';
 const CACHE_PREFIX = 'atrabajar-';
 const LEGACY_CACHES = ['agenda-multimedia-v1'];
 
@@ -29,6 +29,7 @@ const APP_SHELL = [
   './tiempo.js',
   './manifest.json',
   './icon.svg',
+  './google-sans-flex.woff2',
   './icon-192.png',
   './icon-512.png',
   './icon-512-maskable.png',

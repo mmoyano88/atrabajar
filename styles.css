@@ -1356,3 +1356,34 @@ body.is-selecting .fab, body.is-selecting .fab-today, body.is-selecting .run-bar
 .md-tool-btn { flex:0 0 48px; min-height:48px; }
 .proj-play { width:48px; height:48px; }
 @media (prefers-reduced-motion:reduce) { .fab-today { transition:none; } }
+
+/* ===== v29: alineación, ventanas y fuente ===== */
+@font-face { font-family:'Google Sans Flex'; src:url('google-sans-flex.woff2') format('woff2'); font-weight:100 1000; font-display:swap; }
+:root { --font:'Google Sans Flex', Roboto, system-ui, sans-serif; }
+/* Todos los títulos empiezan en la misma vertical */
+.day-block { padding-left:16px; gap:4px; }
+.day-gutter { width:40px; }
+.day-task { gap:8px; }
+.day-task .task-check { width:24px; height:24px; }
+.event-card { padding-left:29px; }
+.event-ref-dot { margin:0 16px 0 8px; }
+.day-block.task-day, .proj { gap:16px; padding-left:16px; }
+.task-day .day-gutter, .proj-date { width:48px; flex:none; }
+.proj-date { display:flex; flex-direction:column; align-items:center; line-height:1.2; }
+.proj .day-date { width:auto; height:auto; }
+.note-card { gap:16px; padding-left:16px; }
+.note-emoji { width:48px; flex:none; background:transparent; }
+.task-item .task-check { order:2; flex:none; }
+.task-item .task-body { flex:1; min-width:0; }
+/* Ventanas */
+.sheet-header { display:flex; align-items:center; gap:8px; padding-left:8px; }
+.sheet-header .sheet-title { flex:1; min-width:0; font-size:22px; }
+.sheet-header .btn-primary { flex:none; width:auto; min-height:40px; padding:0 20px; border-radius:20px; font-size:14px; }
+.hdr-del { flex:none; }
+.pick-row { margin:4px 0 0; padding:0; }
+.sheet input:not([type=checkbox]), .sheet textarea { border-radius:16px; }
+.ask { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
+.ask > div { width:100%; max-width:480px; background:var(--surface); color:var(--text); border-radius:24px 24px 0 0; padding:24px 16px calc(16px + env(safe-area-inset-bottom)); }
+.ask p { margin:0 0 24px; font-size:16px; }
+.ask div div { display:flex; gap:8px; }
+.ask button { flex:1; min-height:48px; border-radius:24px; }
