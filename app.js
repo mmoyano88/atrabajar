@@ -801,6 +801,7 @@
   // --- Navegacion ---
   function switchTab(tab) {
     state.tab = tab;
+    clearSelection();
     const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
     document.getElementById('headerTitle').textContent = titles[tab] || 'Agenda';
 
@@ -1318,7 +1319,7 @@
     };
 
     const renderRow = (t) => `
-      <div class="task-item ${t.completed ? 'is-completed' : ''}" style="--list:${listColor(t.taskListId)}">
+      <div class="task-item ${t.completed ? 'is-completed' : ''}" data-id="${esc(t.id)}" style="--list:${listColor(t.taskListId)}">
         <button class="task-check ${t.completed ? 'is-checked' : ''}" data-toggle-task="${esc(t.id)}" aria-label="Completar">
           ${t.completed ? '✓' : ''}
         </button>
@@ -1821,6 +1822,153 @@
     }
   }
 
+  // --- Seleccion multiple en Tareas y Notas (pulsacion larga) ---
+  const selection = new Set();
+  const selectedTasks = () => (state.data.taskLists || []).flatMap((l) => (state.data.tasksByList[l.id] || [])
+    .filter((t) => selection.has(t.id)).map((t) => ({ t, listId: l.id })));
+  const selectedNotes = () => (state.data.notes || []).filter((n) => selection.has(n.id));
+
+  function clearSelection() {
+    selection.clear();
+    paintSelection();
+  }
+
+  function paintSelection() {
+    document.querySelectorAll('.task-item[data-id], .note-card[data-note-id]').forEach((el) => {
+      el.classList.toggle('is-picked', selection.has(el.dataset.id || el.dataset.noteId));
+    });
+    document.body.classList.toggle('is-selecting', selection.size > 0);
+    let bar = document.getElementById('selBar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'selBar';
+      bar.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-batch]');
+        if (b) runBatch(b.dataset.batch);
+      });
+      document.body.appendChild(bar);
+    }
+    let actions = [];
+    if (state.tab === 'tasks') {
+      actions = [['done', selectedTasks().every((x) => x.t.completed) ? 'Reabrir' : 'Completar'], ['date', 'Fecha'], ['delete', 'Borrar']];
+    } else if (state.tab === 'notes') {
+      const notes = selectedNotes();
+      actions = [['tag', 'Etiquetar'], ['pin', notes.every((n) => n.fijada) ? 'Desfijar' : 'Fijar'],
+        ['archive', notes.every((n) => n.archivada) ? 'Recuperar' : 'Archivar'], ['delete', 'Borrar']];
+    }
+    bar.innerHTML = `<button data-batch="cancel" aria-label="Cancelar selección">✕</button><b>${selection.size}</b>`
+      + actions.map(([k, label]) => `<button data-batch="${k}">${label}</button>`).join('');
+  }
+
+  function bindSelection() {
+    ['tasksContainer', 'notesContainer'].forEach((id) => {
+      const box = document.getElementById(id);
+      const itemOf = (e) => e.target.closest('.task-item[data-id], .note-card[data-note-id]');
+      const flip = (el) => {
+        const key = el.dataset.id || el.dataset.noteId;
+        if (!selection.delete(key)) selection.add(key);
+        paintSelection();
+        armBack();
+      };
+      box.addEventListener('contextmenu', (e) => { const el = itemOf(e); if (el) { e.preventDefault(); flip(el); } });
+      box.addEventListener('click', (e) => {
+        const el = itemOf(e);
+        if (!selection.size || !el) return;
+        e.preventDefault();
+        e.stopPropagation();
+        flip(el);
+      }, true);
+      new MutationObserver(() => paintSelection()).observe(box, { childList: true });
+    });
+  }
+
+  function patchNote(n, changes) {
+    const before = clone(n);
+    const local = Object.assign({}, n, changes);
+    if (state.isDemo) { putLocal('note', null, local); return; }
+    const payload = Object.assign({ id: n.id }, changes);
+    if (changes.etiquetas) payload.etiquetas = changes.etiquetas.join(',');
+    queueUpdate('note', null, local, before, 'updateNote', payload);
+  }
+
+  function setDue(due) {
+    selectedTasks().forEach(({ t, listId }) => {
+      if (state.isDemo) { t.due = due; return; }
+      queueUpdate('task', listId, Object.assign({}, t, { due }), clone(t), 'updateTask',
+        { id: t.id, taskListId: listId, title: t.title, due, notes: t.notes || '' });
+    });
+  }
+
+  function finishBatch() {
+    clearSelection();
+    renderActive();
+  }
+
+  function runBatch(kind) {
+    if (kind === 'cancel') { clearSelection(); return; }
+    const isTasks = state.tab === 'tasks';
+    const count = selection.size;
+    if (kind === 'delete') {
+      if (!confirm(`¿Eliminar ${count} ${isTasks ? 'tareas' : 'notas'}? No se puede deshacer.`)) return;
+      if (isTasks) {
+        selectedTasks().forEach(({ t, listId }) => {
+          if (state.isDemo) state.data.tasksByList[listId] = state.data.tasksByList[listId].filter((x) => x.id !== t.id);
+          else queueDelete('task', listId, clone(t), { id: t.id, taskListId: listId });
+        });
+      } else {
+        selectedNotes().forEach((n) => {
+          if (state.isDemo) state.data.notes = state.data.notes.filter((x) => x.id !== n.id);
+          else queueDelete('note', null, clone(n), { id: n.id });
+        });
+      }
+    } else if (kind === 'done') {
+      const chosen = selectedTasks();
+      const reopen = chosen.every((x) => x.t.completed);
+      const ids = chosen.filter((x) => Boolean(x.t.completed) === reopen).map((x) => x.t.id);
+      clearSelection();
+      ids.forEach(toggleTask);
+      if (!reopen) showUndo(`${ids.length} completadas`, () => ids.forEach(toggleTask));
+    } else if (kind === 'pin' || kind === 'archive') {
+      const field = kind === 'pin' ? 'fijada' : 'archivada';
+      const notes = selectedNotes();
+      const value = !notes.every((n) => n[field]);
+      notes.forEach((n) => patchNote(n, { [field]: value }));
+    } else if (kind === 'date') {
+      const today = todayYmd();
+      const monday = addDays(today, 7 - ((parseYmd(today).getDay() + 6) % 7));
+      openModal(`
+        <div class="sheet-header"><h2 class="sheet-title">Cambiar fecha (${count})</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
+        <div class="sheet-body">
+          <div class="batch-row">${[['Hoy', today], ['Mañana', addDays(today, 1)], ['Próximo lunes', monday], ['Sin fecha', '']].map(([l, v]) => `<button class="chip" data-due="${v}">${l}</button>`).join('')}</div>
+          <div class="field"><label for="batchDate">Otra fecha</label><input id="batchDate" type="date" /></div>
+        </div>`);
+      const apply = (due) => { setDue(due); closeModal(); finishBatch(); };
+      document.querySelectorAll('[data-due]').forEach((b) => b.addEventListener('click', () => apply(b.dataset.due)));
+      document.getElementById('batchDate').addEventListener('change', (e) => { if (e.target.value) apply(e.target.value); });
+      return;
+    } else if (kind === 'tag') {
+      openModal(`
+        <div class="sheet-header"><h2 class="sheet-title">Etiquetar (${count})</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
+        <div class="sheet-body">
+          <div class="batch-row">${allTags().map((t) => `<button class="chip" data-add-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <form class="add-row" id="batchTag"><input class="search-input" id="batchTagName" placeholder="Nueva etiqueta" aria-label="Nueva etiqueta" /><button class="btn-primary">Añadir</button></form>
+        </div>`);
+      const apply = (tag) => {
+        selectedNotes().forEach((n) => patchNote(n, { etiquetas: [...new Set([...(n.etiquetas || []), tag])] }));
+        closeModal();
+        finishBatch();
+      };
+      document.querySelectorAll('[data-add-tag]').forEach((b) => b.addEventListener('click', () => apply(b.dataset.addTag)));
+      document.getElementById('batchTag').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('batchTagName').value.replace(/,/g, '').trim();
+        if (name) apply(name);
+      });
+      return;
+    }
+    finishBatch();
+  }
+
   // --- Editor Markdown ---
   function bindMarkdownEditor(el) {
     const apply = (kind, val) => {
@@ -1945,6 +2093,7 @@
   }
   window.addEventListener('popstate', () => {
     backArmed = false;
+    if (selection.size && !modalIsOpen()) { clearSelection(); armBack(); return; }
     if (modalIsOpen()) {
       if (!document.getElementById('ntBody') || confirm('¿Cerrar sin guardar los cambios?')) closeModal();
     } else if (state.tab !== 'agenda') switchTab('agenda');
@@ -2115,6 +2264,7 @@
   function init() {
     window.addEventListener('resize', movePill);
     requestAnimationFrame(movePill);
+    bindSelection();
     window.Tiempo.init({ state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
     document.addEventListener('change', (e) => {
       const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
