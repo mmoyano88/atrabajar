@@ -746,15 +746,7 @@
   }
 
   function openAddChooser(date) {
-    openModal(`
-      <div class="sheet-header"><h2 class="sheet-title">Añadir el ${formatDayPretty(date)}</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>
-      <div class="sheet-body chooser"><button class="btn-primary" id="addEvent">Evento</button><button class="btn-secondary" id="addTask">Tarea</button></div>`);
-    document.getElementById('addEvent').addEventListener('click', () => openEventModal({ startDate: date }));
-    document.getElementById('addTask').addEventListener('click', () => {
-      openTaskModal();
-      const due = document.getElementById('tkDue');
-      if (due) due.value = date;
-    });
+    openEventModal({ startDate: date });
   }
 
   // 3. buscador unico: eventos cargados, tareas y notas (sin distinguir tildes).
@@ -943,6 +935,12 @@
   }
 
   // El recuadro de la tira sigue al dia que se esta viendo en la agenda.
+  // "hoy" solo asoma en Agenda cuando se está viendo otro día.
+  function syncToday() {
+    const away = state.tab === 'agenda' && !!state.viewDate && state.viewDate !== todayYmd();
+    document.getElementById('btnToday').classList.toggle('is-away', away);
+  }
+
   function markViewing() {
     if (state.tab !== 'agenda') return;
     const strip = document.getElementById('weekStrip');
@@ -1027,7 +1025,7 @@
       <div class="sheet-body">
         ${ev.recurringEventId ? '<p class="helper-note">Este evento forma parte de una serie recurrente: al guardar se actualizara solo esta ocurrencia.</p>' : ''}
         <div class="field">
-          <label for="evTitle">Titulo</label>
+          <label for="evTitle">Título</label>
           <input id="evTitle" type="text" placeholder="Ej. Grabacion en Dos Torres" value="${esc(ev.title)}" />
         </div>
         <label class="toggle-row">
@@ -1055,11 +1053,11 @@
           </div>
         </div>
         <div class="field">
-          <label for="evLocation">Ubicacion</label>
+          <label for="evLocation">Ubicación</label>
           <input id="evLocation" type="text" placeholder="Lugar o direccion" value="${esc(ev.location)}" />
         </div>
         <div class="field">
-          <label for="evDescription">Descripcion</label>
+          <label for="evDescription">Descripción</label>
           <textarea id="evDescription" placeholder="Detalles del trabajo, contacto, notas...">${esc(ev.description)}</textarea>
         </div>
         <div class="field">
@@ -1087,7 +1085,7 @@
             </div>
             ${!isEdit ? `
               <div class="field">
-                <label for="evRecurrence">Repeticion</label>
+                <label for="evRecurrence">Repetición</label>
                 <select id="evRecurrence">
                   <option value="">No repetir</option>
                   <option value="daily">Diaria</option>
@@ -1257,8 +1255,8 @@
           <div style="font-size:17px;font-weight:600">${esc(ev.title)}</div>
           <div style="color:var(--text-muted);font-size:13px;margin-top:4px">${esc(ev.startDate)}${ev.endDate > ev.startDate ? ' -> ' + esc(ev.endDate) : ''} · ${esc(timeStr)}</div>
         </div>
-        ${ev.location ? `<div class="field"><label>Ubicacion</label><div>${esc(ev.location)}</div></div>` : ''}
-        ${ev.description ? `<div class="field"><label>Descripcion</label><div style="white-space:pre-wrap;color:var(--text-muted);font-size:13.5px">${esc(ev.description)}</div></div>` : ''}
+        ${ev.location ? `<div class="field"><label>Ubicación</label><div>${esc(ev.location)}</div></div>` : ''}
+        ${ev.description ? `<div class="field"><label>Descripción</label><div style="white-space:pre-wrap;color:var(--text-muted);font-size:13.5px">${esc(ev.description)}</div></div>` : ''}
       </div>
       <div class="sheet-footer">
         <div>${ev.htmlLink ? `<a class="btn-secondary" style="text-decoration:none" href="${esc(ev.htmlLink)}" target="_blank" rel="noopener noreferrer">Abrir en Google Calendar</a>` : ''}</div>
@@ -1403,7 +1401,7 @@
       <div class="sheet-body">
         ${!isEdit ? `<div class="field"><label for="tkList">Lista</label><select id="tkList">${lists.map((l) => `<option value="${esc(l.id)}" ${l.id === listId ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}</select></div>` : ''}
         <div class="field">
-          <label for="tkTitle">Titulo</label>
+          <label for="tkTitle">Título</label>
           <input id="tkTitle" type="text" placeholder="Que hay que hacer" value="${esc(task.title)}" />
         </div>
         <div class="field">
@@ -1715,17 +1713,14 @@
           <label>Icono</label>
           <div style="display:flex;gap:8px;align-items:center">
             <input id="ntEmoji" type="text" value="${esc(note.icono || '📝')}" style="width:58px;text-align:center;font-size:20px" />
-            <div class="emoji-row">
-              ${EMOJI_PRESETS.map((em) => `<button type="button" class="emoji-btn ${note.icono === em ? 'is-selected' : ''}" data-emoji="${em}">${em}</button>`).join('')}
-            </div>
           </div>
         </div>
         <div class="field">
-          <label for="ntTitle">Titulo</label>
+          <label for="ntTitle">Título</label>
           <input id="ntTitle" type="text" placeholder="Titulo de la nota" value="${esc(note.titulo)}" />
         </div>
         <div class="field">
-          <label for="ntSub">Subtitulo</label>
+          <label for="ntSub">Subtítulo</label>
           <input id="ntSub" type="text" placeholder="Resumen breve opcional" value="${esc(note.subtitulo)}" />
         </div>
         <div class="field">
@@ -2136,7 +2131,7 @@
 
     openModal(`
       <div class="sheet-header">
-        <h2 class="sheet-title">Ajustes y conexion Google</h2>
+        <h2 class="sheet-title">Ajustes y conexión Google</h2>
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
@@ -2174,7 +2169,7 @@
         ` : ''}
       </div>
       <div class="sheet-footer">
-        <button class="btn-secondary" id="btnClearCache">Limpiar cache</button>
+        <button class="btn-secondary" id="btnClearCache">Limpiar caché</button>
         <div style="display:flex;gap:8px">
           <button class="btn-secondary" data-close-modal>Cerrar</button>
           <button class="btn-primary" id="btnSaveCfg">Guardar y sincronizar</button>
@@ -2282,7 +2277,7 @@
     const b = nav.getBoundingClientRect();
     let pill = nav.querySelector('.nav-pill');
     if (!pill) { pill = document.createElement('span'); pill.className = 'nav-pill'; nav.prepend(pill); }
-    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 37}px, ${a.top - b.top + a.height / 2 - 28}px)`;
+    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 36}px, ${a.top - b.top + a.height / 2 - 24}px)`;
   }
 
   function init() {
@@ -2298,13 +2293,20 @@
     });
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.querySelectorAll('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      btn.addEventListener('click', () => {
+        const toAgenda = btn.dataset.tab === 'agenda' && state.tab !== 'agenda';
+        if (toAgenda) state.viewDate = null;
+        switchTab(btn.dataset.tab);
+        if (toAgenda) scrollToToday();
+        syncToday();
+      });
     });
 
     document.getElementById('btnToday').addEventListener('click', () => {
       if (state.tab !== 'agenda') { switchTab('agenda'); return; }
       state.viewDate = null;
       scrollToToday();
+      syncToday();
     });
     document.getElementById('btnRefresh').addEventListener('click', () => syncAll(true));
     document.getElementById('btnSettings').addEventListener('click', openSettingsModal);
@@ -2326,7 +2328,7 @@
       refreshEventsOnly();
     });
 
-    window.addEventListener('scroll', () => requestAnimationFrame(markViewing), { passive: true });
+    window.addEventListener('scroll', () => requestAnimationFrame(() => { markViewing(); syncToday(); }), { passive: true });
     document.getElementById('btnTags').addEventListener('click', openTagsModal);
     document.getElementById('btnToggleArchived').addEventListener('click', () => {
       state.showArchivedNotes = !state.showArchivedNotes;
