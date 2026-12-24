@@ -895,7 +895,6 @@
             <span class="event-ref-dot"></span>
             <span class="event-ref-title">${esc(ev.title)}${totalDays > 1 ? ` (${dayIndex}/${totalDays})` : ''}</span>
             <span class="event-ref-time">${esc(ev.allDay ? 'Dia' : ev.startTime)}</span>
-            <span class="event-ref-cal">${esc(ev.calendarName)}</span>
           </button>`;
       };
       // Todo el dia y notas arriba; despues manana (antes de las 14:00) y tarde.
@@ -1138,6 +1137,19 @@
       const endInput = document.getElementById('evEndDate');
       if (endInput.value < e.target.value) endInput.value = e.target.value;
     });
+    const evField = (id) => document.getElementById(id);
+    const minutes = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+    let autoEnd = !isEdit || (ev.startDate === ev.endDate && minutes(ev.endTime) - minutes(ev.startTime) === 60);
+    ['evEndDate', 'evEndTime'].forEach((id) => evField(id).addEventListener('input', () => { autoEnd = false; }));
+    const followStart = () => {
+      const day = evField('evStartDate').value, time = evField('evStartTime').value;
+      if (!day || !time || evField('evAllDay').checked) return;
+      if (!autoEnd && `${evField('evEndDate').value}T${evField('evEndTime').value}` > `${day}T${time}`) return;
+      const end = minutes(time) + 60;
+      evField('evEndDate').value = addDays(day, Math.floor(end / 1440));
+      evField('evEndTime').value = `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+    };
+    ['evStartDate', 'evStartTime'].forEach((id) => ['input', 'change'].forEach((type) => evField(id).addEventListener(type, followStart)));
     document.querySelectorAll('#evColorDots [data-color-id]').forEach((b) => {
       b.addEventListener('click', () => {
         selectedColorId = b.dataset.colorId;

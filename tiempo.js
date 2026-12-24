@@ -1,4 +1,4 @@
-/* Control de tiempo: trabajos, tramos cronometrados y pendientes de cerrar. */
+/* Control de tiempo: proyectos (eventos y tareas) y tramos cronometrados. */
 (function () {
   'use strict';
   const FASES = { 'Grabación': '#ac403b', 'Edición': '#2f5d8a', 'Revisiones': '#7a5aa6', 'Desplazamiento': '#8a6d1f', 'Otros': '#6b6d74' };
@@ -7,7 +7,8 @@
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } };
 
   let A, D = read(KEY, { trabajos: [], tramos: [], cerrados: [], desde: '' }), Q = read(OPS, []);
-  let view = '', events = [], busy = false, loadedAt = 0, problem = '';
+  let view = '', events = [], busy = false, loadedAt = 0, problem = '', selecting = false;
+  const picked = new Set();
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => A.esc(v);
@@ -62,7 +63,7 @@
       Q.forEach((op) => apply(data, op));
       D = data;
       persist();
-      events = await A.apiCall('listEvents', { startDate: D.desde, endDate: today });
+      events = await A.apiCall('listEvents', { startDate: D.desde, endDate: A.addDays(today, 365) });
       problem = '';
     } catch (e) { problem = e.message; }
     refresh();
@@ -85,39 +86,130 @@
     refresh();
   }
 
-  // --- Pendientes: eventos y tareas pasados sin cerrar ---
-  function pending() {
-    const today = A.todayYmd(), time = new Date().toTimeString().slice(0, 5);
-    const closed = new Set(D.cerrados.map((c) => c.id));
-    const seen = new Map();
+  // --- Proyectos: cada evento o tarea de trabajo es uno ---
+  function items() {
+    const map = new Map();
     events.concat(A.state.data.events || []).forEach((e) => {
-      const end = e.endDate || e.startDate;
-      const past = end < today || (end === today && !e.allDay && e.endTime <= time);
-      if (e.isTarget && past && end >= (D.desde || today) && !closed.has(e.id)) {
-        seen.set(e.id, { tipo: 'event', id: e.id, titulo: e.title, date: end, sub: e.allDay ? 'Todo el día' : `${e.startTime} - ${e.endTime}` });
-      }
+      if (e.isTarget) map.set(e.id, { tipo: 'event', id: e.id, titulo: e.title, date: e.startDate, end: e.endDate || e.startDate, time: e.allDay ? '' : e.startTime, endTime: e.allDay ? '' : e.endTime });
     });
     (A.state.data.taskLists || []).forEach((l) => (A.state.data.tasksByList[l.id] || []).forEach((t) => {
-      if (!t.completed && t.due && t.due < today && !closed.has(t.id)) {
-        seen.set(t.id, { tipo: 'task', id: t.id, titulo: t.title, date: t.due, sub: `Tarea · ${l.title}` });
-      }
+      map.set(t.id, { tipo: 'task', id: t.id, titulo: t.title, date: t.due || '', end: t.due || '', completed: t.completed });
     }));
-    return [...seen.values()].sort((a, b) => b.date.localeCompare(a.date));
+    return map;
   }
 
-  function close(item, estado) {
-    if (estado === 'completado' && item.tipo === 'task') { A.toggleTask(item.id); refresh(); return; }
-    save('cerrados', { id: item.id, estado, fecha: A.todayYmd(), titulo: item.titulo });
-    refresh();
-    A.showUndo(estado === 'completado' ? 'Evento completado' : 'Descartado', () => { remove('cerrados', item.id); refresh(); });
+  function projects() {
+    const today = A.todayYmd(), hour = new Date().toTimeString().slice(0, 5), desde = D.desde || today;
+    const all = items(), used = new Set(), mark = {};
+    D.cerrados.forEach((c) => { mark[c.id] = c.estado; });
+    const build = (j, its) => {
+      const it = its.reduce((x, y) => (((y.date || '') > (x.date || '')) ? y : x), its[0]);
+      const tramos = j ? tramosOf(j.id) : [];
+      const isPast = (x) => Boolean(x.end && (x.end < today || (x.end === today && x.endTime && x.endTime <= hour)));
+      const past = its.length > 0 && its.every(isPast);
+      const done = (j && j.estado === 'terminado') || (its.length > 0 && its.every((x) => x.completed || mark[x.id] === 'completado'));
+      return {
+        key: j ? j.id : it.id, job: j, items: its, tramos, done,
+        title: j ? j.titulo : it.titulo, date: it ? it.date || '' : '', time: it ? it.time || '' : '',
+        view: done ? 'Completados' : tramos.length ? 'En curso' : past ? 'Completados' : 'Proyectos',
+      };
+    };
+    const out = D.trabajos.map((j) => {
+      const its = links(j).map((l) => { used.add(l.id); return all.get(l.id) || { tipo: l.tipo, id: l.id, titulo: l.titulo }; });
+      return build(j, its);
+    });
+    all.forEach((it) => {
+      if (used.has(it.id) || mark[it.id] === 'descartado') return;
+      // lo anterior al estreno de la seccion no se lista
+      if (it.end ? it.end < desde : it.completed) return;
+      out.push(build(null, [it]));
+    });
+    return out;
+  }
+
+  const find = (key) => projects().find((p) => p.key === key || p.items.some((x) => x.id === key));
+
+  // Guarda el proyecto la primera vez que se hace algo con el.
+  function ensure(p) {
+    if (p.job) return job(p.job.id) || p.job;
+    const j = { id: uid(), titulo: p.title, estado: 'abierto', creado: A.todayYmd(), terminado: '',
+      vinculos: JSON.stringify(p.items.map((x) => ({ tipo: x.tipo, id: x.id, titulo: x.titulo }))) };
+    p.items.forEach((x) => { if (D.cerrados.some((c) => c.id === x.id && c.estado === 'descartado')) remove('cerrados', x.id); });
+    save('trabajos', j);
+    p.job = j;
+    return j;
+  }
+
+  // Borra solo el control de tiempo: el evento o la tarea no se tocan.
+  function erase(p) {
+    if (p.job) {
+      if (running() && running().trabajoId === p.job.id) stop();
+      if ((read(PAUSA, null) || {}).trabajoId === p.job.id) write(PAUSA, null);
+      tramosOf(p.job.id).forEach((t) => remove('tramos', t.id));
+      remove('trabajos', p.job.id);
+    }
+    p.items.forEach((x) => save('cerrados', { id: x.id, estado: 'descartado', fecha: A.todayYmd(), titulo: x.titulo }));
+  }
+
+  function setDone(p, done) {
+    const j = ensure(p);
+    if (done && running() && running().trabajoId === j.id) stop();
+    if (done && (read(PAUSA, null) || {}).trabajoId === j.id) write(PAUSA, null);
+    save('trabajos', Object.assign({}, job(j.id), { estado: done ? 'terminado' : 'abierto', terminado: done ? A.todayYmd() : '' }));
+    p.items.forEach((x) => {
+      if (x.tipo === 'event') {
+        if (done) save('cerrados', { id: x.id, estado: 'completado', fecha: A.todayYmd(), titulo: x.titulo });
+        else if (D.cerrados.some((c) => c.id === x.id)) remove('cerrados', x.id);
+      } else {
+        const task = Object.values(A.state.data.tasksByList).flat().find((t) => t.id === x.id);
+        if (task && Boolean(task.completed) !== done) A.toggleTask(x.id);
+      }
+    });
+  }
+
+  // --- Unir y separar ---
+  // Cada vinculo recuerda los tramos que aporto, para poder separarlo despues.
+  const linksWithTime = (p) => {
+    const saved = p.job ? links(p.job) : p.items.map((x) => ({ tipo: x.tipo, id: x.id, titulo: x.titulo }));
+    return saved.map((l) => (saved.length === 1 ? Object.assign({}, l, { tramos: p.tramos.map((t) => t.id) }) : l));
+  };
+
+  function merge(list) {
+    const base = list.slice().sort((a, b) => b.tramos.length - a.tramos.length)[0];
+    const all = list.flatMap(linksWithTime);
+    const j = ensure(base);
+    list.filter((p) => p !== base).forEach((p) => {
+      p.tramos.forEach((t) => save('tramos', Object.assign({}, t, { trabajoId: j.id })));
+      if (!p.job) return;
+      const pause = read(PAUSA, null);
+      if (pause && pause.trabajoId === p.job.id) write(PAUSA, Object.assign(pause, { trabajoId: j.id }));
+      remove('trabajos', p.job.id);
+    });
+    const allDone = list.every((p) => p.done);
+    save('trabajos', Object.assign({}, job(j.id), { vinculos: JSON.stringify(all), estado: allDone ? 'terminado' : 'abierto', terminado: allDone ? A.todayYmd() : '' }));
+  }
+
+  function split(p, itemId) {
+    const all = links(job(p.job.id));
+    const out = all.find((l) => l.id === itemId);
+    const rest = all.filter((l) => l.id !== itemId);
+    if (!out || !rest.length) return;
+    const own = tramosOf(p.job.id).filter((t) => (out.tramos || []).includes(t.id));
+    if (own.length) {
+      const nj = ensure({ title: out.titulo, items: [out] });
+      own.forEach((t) => save('tramos', Object.assign({}, t, { trabajoId: nj.id })));
+    }
+    const j = job(p.job.id);
+    save('trabajos', Object.assign({}, j, { vinculos: JSON.stringify(rest), titulo: j.titulo === out.titulo ? rest[0].titulo : j.titulo }));
   }
 
   // --- Pintado ---
-  const phaseBar = (list) => `<div class="phase-bar">${Object.keys(FASES).map((f) => {
+  const phaseBar = (list) => (list.length ? `<span class="phase-bar">${Object.keys(FASES).map((f) => {
     const v = total(list.filter((t) => t.fase === f));
     return v ? `<i style="flex:${v};background:${FASES[f]}"></i>` : '';
-  }).join('')}</div>`;
+  }).join('')}</span>` : '');
   const chips = (names, on, attr) => names.map((n) => `<button type="button" class="chip ${n === on ? 'is-active' : ''}" data-${attr}="${n}">${n}</button>`).join('');
+  const when = (p) => (p.date ? `${A.WEEKDAYS[new Date(p.date + 'T12:00:00').getDay()].toLowerCase()} ${A.formatDayPretty(p.date)}${p.time ? ` · ${p.time}` : ''}` : 'Sin fecha');
 
   function runCard() {
     const t = running();
@@ -133,49 +225,69 @@
     </div>`;
   }
 
-  function jobRow(j) {
-    const list = tramosOf(j.id);
-    return `<button class="job-row" data-open="${j.id}"><span><strong>${esc(j.titulo)}</strong><b>${dur(total(list))}</b></span>
-      <small>${links(j).length} vinculado${links(j).length === 1 ? '' : 's'}${j.terminado ? ` · terminado el ${A.formatDayPretty(j.terminado)}` : ''}</small>${phaseBar(list)}</button>`;
-  }
-
-  function pendingRow(x, i) {
-    const d = new Date(x.date + 'T12:00:00');
-    const inJob = D.trabajos.find((j) => links(j).some((l) => l.id === x.id));
-    return `<div class="day-block"><div class="day-gutter"><span class="day-weekday">${A.WEEKDAYS[d.getDay()].toLowerCase()}</span><span class="day-date">${d.getDate()}</span></div>
-      <div class="day-body"><strong>${esc(x.titulo)}</strong><br><small>${esc(x.sub)}${inJob ? ` · en ${esc(inJob.titulo)}` : ''}</small>
-      <div class="run-actions"><button class="btn-primary" data-start="${i}">Cronometrar</button><button class="btn-secondary" data-done="${i}">Completar</button><button class="btn-secondary" data-skip="${i}">Descartar</button></div></div></div>`;
+  function card(p) {
+    const on = running() && p.job && running().trabajoId === p.job.id;
+    return `<div class="proj ${picked.has(p.key) ? 'is-picked' : ''}">
+      ${selecting ? `<input type="checkbox" data-pick="${esc(p.key)}" ${picked.has(p.key) ? 'checked' : ''} aria-label="Seleccionar" />` : ''}
+      <button class="proj-main" data-open="${esc(p.key)}"><strong>${esc(p.title)}</strong><small>${when(p)}</small>${phaseBar(p.tramos)}</button>
+      <b>${p.tramos.length ? dur(total(p.tramos)) : ''}</b>
+      ${selecting ? '' : `<button class="proj-play" data-play="${esc(p.key)}" aria-label="${on ? 'Pausar' : 'Cronometrar'}">${on ? '❚❚' : '▶'}</button>`}
+    </div>`;
   }
 
   function render() {
     const box = $('viewTime');
-    const list = pending();
-    if (!view) view = running() || !list.length ? 'En curso' : 'Por cerrar';
-    const jobs = D.trabajos.filter((j) => (j.estado === 'terminado') === (view === 'Terminados'));
+    if (!view) view = running() ? 'En curso' : 'Proyectos';
+    const list = projects().filter((p) => p.view === view).sort((a, b) => (view === 'Proyectos'
+      ? (a.date || '9999').localeCompare(b.date || '9999') : (b.date || '').localeCompare(a.date || '')));
     const month = A.todayYmd().slice(0, 7);
     const monthTotal = total(D.tramos.filter((t) => local(t.inicio).startsWith(month)));
-    let body;
-    if (view === 'Por cerrar') body = list.map(pendingRow).join('') || '<div class="empty-state">Nada pendiente de cerrar.</div>';
-    else body = jobs.map(jobRow).join('') || `<div class="empty-state">${view === 'En curso' ? 'Pulsa + para crear un trabajo.' : 'Aún no hay trabajos terminados.'}</div>`;
-    box.innerHTML = `${runCard()}<div class="chip-row">${chips(['Por cerrar', 'En curso', 'Terminados'], view, 'view')}</div>
+    const empty = { Proyectos: 'No hay eventos ni tareas por medir.', 'En curso': 'Nada en curso. Pulsa ▶ en un proyecto.', Completados: 'Aún no hay proyectos completados.' };
+    const tools = !list.length && !selecting ? '' : selecting
+      ? `<button class="chip" data-tool="all">Todos</button>${picked.size > 1 ? `<button class="chip is-active" data-tool="merge">Unir (${picked.size})</button>` : ''}<button class="chip" data-tool="erase">Borrar (${picked.size})</button><button class="chip" data-tool="cancel">Cancelar</button>`
+      : '<button class="chip" data-tool="select">Seleccionar</button>';
+    box.innerHTML = `${runCard()}<div class="chip-row">${chips(['Proyectos', 'En curso', 'Completados'], view, 'view')}</div>
       ${problem ? `<p class="time-problem">Sin sincronizar: ${esc(problem)}</p>` : ''}
-      ${view === 'Terminados' ? `<p class="time-problem">Este mes: ${dur(monthTotal)}</p>` : ''}${body}`;
+      <div class="proj-tools"><span>${view === 'Completados' ? `Este mes: ${dur(monthTotal)}` : ''}</span>${tools}</div>
+      ${list.map(card).join('') || `<div class="empty-state">${empty[view]}</div>`}`;
     box.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; render(); }));
-    box.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => openStart(list[b.dataset.start])));
-    box.querySelectorAll('[data-done]').forEach((b) => b.addEventListener('click', () => close(list[b.dataset.done], 'completado')));
-    box.querySelectorAll('[data-skip]').forEach((b) => b.addEventListener('click', () => close(list[b.dataset.skip], 'descartado')));
+    box.querySelectorAll('[data-pick]').forEach((c) => c.addEventListener('change', () => { if (c.checked) picked.add(c.dataset.pick); else picked.delete(c.dataset.pick); render(); }));
+    box.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => {
+      const p = find(b.dataset.play);
+      if (running() && p.job && running().trabajoId === p.job.id) { stop(true); refresh(); } else openStart(p.key);
+    }));
+    box.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => {
+      const tool = b.dataset.tool;
+      if (tool === 'select') selecting = true;
+      else if (tool === 'all') list.forEach((p) => picked.add(p.key));
+      else {
+        const chosen = projects().filter((p) => picked.has(p.key));
+        if (tool === 'merge') {
+          if (!confirm(`¿Unir ${chosen.length} proyectos en una sola tarjeta?`)) return;
+          merge(chosen);
+        }
+        if (tool === 'erase') {
+          if (!picked.size || !confirm(`¿Borrar ${picked.size} del control de tiempo? No se borran del calendario ni de Tasks.`)) return;
+          chosen.forEach(erase);
+        }
+        selecting = false; picked.clear();
+      }
+      refresh();
+    }));
     bind(box);
   }
 
   function bind(root) {
-    root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openJob(b.dataset.open)));
+    root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
+      if (selecting) { const k = b.dataset.open; if (!picked.delete(k)) picked.add(k); render(); } else openJob(b.dataset.open);
+    }));
     root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
       const act = b.dataset.act;
       const t = running(), p = read(PAUSA, null);
       if (act === 'pause') stop(true);
       else if (act === 'stop') stop(false);
       else if (act === 'resume' && p) start(p.trabajoId, p.fase);
-      else if (act === 'phase' && t) openStart(null, t.trabajoId);
+      else if (act === 'phase' && t) openStart(t.trabajoId);
       refresh();
     }));
   }
@@ -192,86 +304,60 @@
   const head = (title) => `<div class="sheet-header"><h2 class="sheet-title">${title}</h2><button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button></div>`;
 
   // --- Ventanas ---
-  function openStart(item, jobId) {
-    const open = D.trabajos.filter((j) => j.estado !== 'terminado');
-    const linked = item && open.find((j) => links(j).some((l) => l.id === item.id));
-    const chosen = jobId || (linked && linked.id) || '';
-    let fase = (running() && running().fase) || (item && item.tipo === 'task' ? 'Edición' : 'Grabación');
-    A.openModal(`${head(item ? 'Añadir a un trabajo' : 'Cronómetro')}
+  function openStart(key) {
+    const p = key ? find(key) : null;
+    let fase = (running() && running().fase) || (p && p.items[0] && p.items[0].tipo === 'task' ? 'Edición' : 'Grabación');
+    A.openModal(`${head('Cronometrar')}
       <div class="sheet-body">
-        <div class="field"><label for="tmJob">Trabajo</label><select id="tmJob"><option value="">Nuevo trabajo</option>${open.map((j) => `<option value="${j.id}" ${j.id === chosen ? 'selected' : ''}>${esc(j.titulo)}</option>`).join('')}</select></div>
-        <div class="field" id="tmNameField"><label for="tmName">Nombre</label><input id="tmName" type="text" value="${esc(item ? item.titulo : '')}" /></div>
+        ${p ? `<p><strong>${esc(p.title)}</strong><br><small>${when(p)}</small></p>` : '<div class="field"><label for="tmName">Nombre del proyecto</label><input id="tmName" type="text" /></div>'}
         <div class="run-actions">${chips(Object.keys(FASES), fase, 'fase')}</div>
       </div>
-      <div class="sheet-footer"><button class="btn-secondary" id="tmAdd">Solo guardar</button><button class="btn-primary" id="tmGo">Empezar</button></div>`);
-    const sel = $('tmJob');
-    const toggle = () => $('tmNameField').classList.toggle('hidden', Boolean(sel.value));
-    sel.addEventListener('change', toggle);
-    toggle();
+      <div class="sheet-footer">${p ? '' : '<button class="btn-secondary" id="tmAdd">Solo guardar</button>'}<button class="btn-primary" id="tmGo">Empezar</button></div>`);
     document.querySelectorAll('[data-fase]').forEach((b) => b.addEventListener('click', () => {
       fase = b.dataset.fase;
       document.querySelectorAll('[data-fase]').forEach((x) => x.classList.toggle('is-active', x === b));
     }));
-    const ensure = () => {
-      let j = job(sel.value);
+    const make = () => {
+      if (p) {
+        if (p.done) setDone(p, false);
+        return ensure(p);
+      }
       const name = $('tmName').value.trim();
-      if (!j && !name) { A.toast('Ponle nombre al trabajo.', true); return null; }
-      if (!j) j = { id: uid(), titulo: name, estado: 'abierto', creado: A.todayYmd(), terminado: '', vinculos: '[]' };
-      const l = links(j);
-      if (item && !l.some((x) => x.id === item.id)) l.push({ tipo: item.tipo, id: item.id, titulo: item.titulo });
-      j = Object.assign({}, j, { vinculos: JSON.stringify(l) });
-      save('trabajos', j);
-      return j;
+      if (!name) { A.toast('Ponle nombre al proyecto.', true); return null; }
+      return ensure({ title: name, items: [] });
     };
-    $('tmAdd').addEventListener('click', () => { if (ensure()) { A.closeModal(); refresh(); A.toast('Guardado'); } });
-    $('tmGo').addEventListener('click', () => { const j = ensure(); if (j) { view = 'En curso'; A.closeModal(); start(j.id, fase); } });
+    if ($('tmAdd')) $('tmAdd').addEventListener('click', () => { if (make()) { view = 'Proyectos'; A.closeModal(); refresh(); } });
+    $('tmGo').addEventListener('click', () => { const j = make(); if (j) { view = 'En curso'; A.closeModal(); start(j.id, fase); } });
   }
 
-  function openJob(id) {
-    const j = job(id);
-    if (!j) return;
-    const list = tramosOf(id), done = j.estado === 'terminado';
-    A.openModal(`${head('Trabajo')}
+  function openJob(key) {
+    const p = find(key);
+    if (!p) return;
+    const list = p.tramos;
+    A.openModal(`${head('Proyecto')}
       <div class="sheet-body">
-        <div class="field"><label for="tmTitle">Nombre</label><input id="tmTitle" type="text" value="${esc(j.titulo)}" /></div>
+        <div class="field"><label for="tmTitle">Nombre</label><input id="tmTitle" type="text" value="${esc(p.title)}" /></div>
+        <small>${when(p)}</small>
         <p class="time-total">${dur(total(list))}</p>${phaseBar(list)}
         ${Object.keys(FASES).map((f) => { const v = total(list.filter((t) => t.fase === f)); return v ? `<p class="legend"><i style="background:${FASES[f]}"></i><span>${f}</span><b>${dur(v)}</b></p>` : ''; }).join('')}
+        ${p.items.length > 1 ? `<strong>Incluye</strong>${p.items.map((x) => `<p class="legend"><span>${esc(x.titulo)}</span><button class="chip" data-split="${esc(x.id)}">Separar</button></p>`).join('')}` : ''}
         <div class="run-head"><strong>Tramos</strong><button class="chip" id="tmNewTramo">+ Añadir</button></div>
-        ${list.map((t) => `<button class="tramo" data-tramo="${t.id}"><i style="background:${FASES[t.fase]}"></i><span>${A.formatDayPretty(local(t.inicio).slice(0, 10))} · ${hm(t.inicio)} - ${t.fin ? hm(t.fin) : 'en marcha'}<small>${t.fase}</small></span><b>${dur(ms(t))}</b></button>`).join('') || '<p><small>Sin tramos.</small></p>'}
-        <strong>Vinculado</strong>
-        ${links(j).map((l) => `<p class="legend"><span>${l.tipo === 'task' ? '○' : '▌'} ${esc(l.titulo)}</span><button data-unlink="${l.id}" aria-label="Desvincular">✕</button></p>`).join('') || '<p><small>Nada vinculado. Añádelo desde un evento o una tarea.</small></p>'}
+        ${list.map((t) => `<button class="tramo" data-tramo="${t.id}"><i style="background:${FASES[t.fase]}"></i><span>${A.formatDayPretty(local(t.inicio).slice(0, 10))} · ${hm(t.inicio)} - ${t.fin ? hm(t.fin) : 'en marcha'}<small>${t.fase}</small></span><b>${dur(ms(t))}</b></button>`).join('') || '<p><small>Sin tiempo registrado.</small></p>'}
       </div>
-      <div class="sheet-footer"><button class="btn-danger" id="tmDelete">Eliminar</button>
-        ${done ? '' : '<button class="btn-secondary" id="tmStart">Cronometrar</button>'}<button class="btn-primary" id="tmToggle">${done ? 'Reabrir' : 'Completar'}</button></div>`);
-    $('tmTitle').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v) { save('trabajos', Object.assign({}, job(id), { titulo: v })); refresh(); } });
-    $('tmNewTramo').addEventListener('click', () => openTramo(id));
-    document.querySelectorAll('[data-tramo]').forEach((b) => b.addEventListener('click', () => openTramo(id, D.tramos.find((t) => t.id === b.dataset.tramo))));
-    document.querySelectorAll('[data-unlink]').forEach((b) => b.addEventListener('click', () => {
-      save('trabajos', Object.assign({}, job(id), { vinculos: JSON.stringify(links(job(id)).filter((l) => l.id !== b.dataset.unlink)) }));
-      openJob(id);
-    }));
-    if ($('tmStart')) $('tmStart').addEventListener('click', () => openStart(null, id));
+      <div class="sheet-footer"><button class="btn-danger" id="tmDelete">Borrar</button><button class="btn-secondary" id="tmStart">Cronometrar</button><button class="btn-primary" id="tmToggle">${p.done ? 'Reabrir' : 'Completar'}</button></div>`);
+    $('tmTitle').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v) { const j = ensure(p); save('trabajos', Object.assign({}, job(j.id), { titulo: v })); refresh(); } });
+    $('tmNewTramo').addEventListener('click', () => openTramo(ensure(p).id));
+    document.querySelectorAll('[data-tramo]').forEach((b) => b.addEventListener('click', () => openTramo(p.job.id, D.tramos.find((t) => t.id === b.dataset.tramo))));
+    document.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', () => { split(p, b.dataset.split); refresh(); openJob(p.job.id); }));
+    $('tmStart').addEventListener('click', () => openStart(p.key));
     $('tmDelete').addEventListener('click', () => {
-      if (!confirm('¿Eliminar este trabajo y todos sus tramos?')) return;
-      tramosOf(id).forEach((t) => remove('tramos', t.id));
-      remove('trabajos', id);
-      A.closeModal(); refresh();
+      if (!confirm('¿Borrar este proyecto y sus tiempos? El evento o la tarea no se borran.')) return;
+      erase(p); A.closeModal(); refresh();
     });
     $('tmToggle').addEventListener('click', () => {
-      if (!done && !confirm('¿Completar el trabajo? Sus tareas y eventos vinculados quedarán completados.')) return;
-      if (!done) {
-        if (running() && running().trabajoId === id) stop();
-        if ((read(PAUSA, null) || {}).trabajoId === id) write(PAUSA, null);
-        links(j).forEach((l) => {
-          if (l.tipo === 'event') save('cerrados', { id: l.id, estado: 'completado', fecha: A.todayYmd(), titulo: l.titulo });
-          else {
-            const task = Object.values(A.state.data.tasksByList).flat().find((t) => t.id === l.id);
-            if (task && !task.completed) A.toggleTask(l.id);
-          }
-        });
-      }
-      save('trabajos', Object.assign({}, job(id), { estado: done ? 'abierto' : 'terminado', terminado: done ? '' : A.todayYmd() }));
-      view = done ? 'En curso' : 'Terminados';
+      if (!p.done && !confirm('¿Completar el proyecto?')) return;
+      setDone(p, !p.done);
+      view = p.done ? 'En curso' : 'Completados';
       A.closeModal(); refresh();
     });
   }
@@ -315,6 +401,8 @@
       bar();
       if (A.state.tab !== 'time') return;
       view = '';
+      selecting = false;
+      picked.clear();
       if (Date.now() - loadedAt > 30000) load();
     },
     render,
@@ -326,8 +414,12 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn-secondary attach-job';
-      b.textContent = '⏱ Añadir a un trabajo';
-      b.addEventListener('click', () => openStart(item));
+      b.textContent = '⏱ Cronometrar';
+      b.addEventListener('click', () => {
+        // si se habia borrado del control de tiempo, vuelve
+        if (D.cerrados.some((c) => c.id === item.id && c.estado === 'descartado')) remove('cerrados', item.id);
+        openStart(item.id);
+      });
       body.appendChild(b);
     },
   };
