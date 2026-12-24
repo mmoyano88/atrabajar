@@ -244,7 +244,7 @@
   function card(p) {
     const on = running() && p.job && running().trabajoId === p.job.id;
     return `<div class="proj ${picked.has(p.key) ? 'is-picked' : ''}">
-      ${selecting ? `<input type="checkbox" data-pick="${esc(p.key)}" ${picked.has(p.key) ? 'checked' : ''} aria-label="Seleccionar" />` : ''}
+      ${selecting ? `<input type="checkbox" class="sel-box" tabindex="-1" ${picked.has(p.key) ? 'checked' : ''} aria-label="Seleccionar" />` : ''}
       <button class="proj-main" data-open="${esc(p.key)}"><strong>${esc(p.title)}</strong><small>${when(p)}</small>${phaseBar(p.tramos)}</button>
       <b>${p.tramos.length ? dur(total(p.tramos)) : ''}</b>
       ${selecting ? '' : `<button class="proj-play" data-play="${esc(p.key)}" aria-label="${on ? 'Pausar' : 'Cronometrar'}">${on ? '❚❚' : '▶'}</button>`}
@@ -261,11 +261,8 @@
     const empty = { Proyectos: 'No hay eventos ni tareas por medir.', 'En curso': 'Nada en curso. Pulsa ▶ en un proyecto.', Completados: 'Aún no hay proyectos completados.' };
     const limit = A.addDays(A.todayYmd(), -7);
     const old = view === 'Completados' ? list.filter((x) => !x.done && !x.tramos.length && x.date && x.date < limit) : [];
-    const tools = selecting
-      ? `<button class="chip" data-tool="all">Todos</button>${picked.size > 1 ? `<button class="chip is-active" data-tool="merge">Unir (${picked.size})</button>` : ''}<button class="chip" data-tool="erase">Borrar (${picked.size})</button>`
-      : old.length ? `<button class="chip" data-tool="clean">Limpiar antiguos (${old.length})</button>` : '';
-    box.innerHTML = `${runCard()}<div class="proj-bar"><div class="chip-row">${chips(['Proyectos', 'En curso', 'Completados'], view, 'view')}</div>
-      <button class="round-btn ${selecting ? 'is-active' : ''}" data-tool="${selecting ? 'cancel' : 'select'}" aria-label="${selecting ? 'Cancelar selección' : 'Seleccionar'}">${selecting ? '✕' : '☑'}</button></div>
+    const tools = old.length && !selecting ? `<button class="chip" data-tool="clean">Limpiar antiguos (${old.length})</button>` : '';
+    box.innerHTML = `${runCard()}<div class="proj-bar"><div class="chip-row">${chips(['Proyectos', 'En curso', 'Completados'], view, 'view')}</div></div>
       ${problem ? `<p class="time-problem">Sin sincronizar: ${esc(problem)}</p>` : ''}
       ${tools || view === 'Completados' ? `<div class="proj-tools"><span>${view === 'Completados' ? `Este mes: ${dur(monthTotal)}` : ''}</span>${tools}</div>` : ''}
       ${list.map(card).join('') || `<div class="empty-state">${empty[view]}</div>`}`;
@@ -273,38 +270,50 @@
     box.querySelectorAll('.proj').forEach((el) => el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       selecting = true;
-      picked.add(el.querySelector('[data-open]').dataset.open);
-      render();
+      toggle(el);
+      A.armBack();
     }));
+    if (selecting) box.querySelectorAll('.proj').forEach((el) => el.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggle(el);
+    }, true));
+    A.selBar(picked.size, selecting ? [['all', 'Todos'], ...(picked.size > 1 ? [['merge', 'Unir']] : []), ['erase', 'Borrar']] : null);
     box.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; render(); }));
-    box.querySelectorAll('[data-pick]').forEach((c) => c.addEventListener('change', () => { if (c.checked) picked.add(c.dataset.pick); else picked.delete(c.dataset.pick); render(); }));
     box.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => {
       const p = find(b.dataset.play);
       if (running() && p.job && running().trabajoId === p.job.id) { stop(true); refresh(); } else openStart(p.key);
     }));
-    box.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => {
-      const tool = b.dataset.tool;
-      if (tool === 'clean') {
-        if (!confirm(`¿Borrar ${old.length} proyectos pasados hace más de una semana y sin tiempo? No se borran del calendario ni de Tasks.`)) return;
-        old.forEach(erase);
-      }
-      else if (tool === 'select') selecting = true;
-      else if (tool === 'all') list.forEach((p) => picked.add(p.key));
-      else {
-        const chosen = projects().filter((p) => picked.has(p.key));
-        if (tool === 'merge') {
-          if (!confirm(`¿Unir ${chosen.length} proyectos en una sola tarjeta?`)) return;
-          merge(chosen);
-        }
-        if (tool === 'erase') {
-          if (!picked.size || !confirm(`¿Borrar ${picked.size} del control de tiempo? No se borran del calendario ni de Tasks.`)) return;
-          chosen.forEach(erase);
-        }
-        selecting = false; picked.clear();
-      }
+    box.querySelectorAll('[data-tool="clean"]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm(`¿Borrar ${old.length} proyectos pasados hace más de una semana y sin tiempo? No se borran del calendario ni de Tasks.`)) return;
+      old.forEach(erase);
       refresh();
     }));
     bind(box);
+  }
+
+  function toggle(el) {
+    const key = el.querySelector('[data-open]').dataset.open;
+    if (!picked.delete(key)) picked.add(key);
+    if (!picked.size) selecting = false;
+    render();
+  }
+
+  function batch(tool) {
+    if (!selecting) return;
+    const chosen = projects().filter((p) => picked.has(p.key));
+    if (tool === 'all') { projects().filter((p) => p.view === view).forEach((p) => picked.add(p.key)); render(); return; }
+    if (tool === 'merge') {
+      if (!confirm(`¿Unir ${chosen.length} proyectos en una sola tarjeta?`)) return;
+      merge(chosen);
+    }
+    if (tool === 'erase') {
+      if (!confirm(`¿Borrar ${chosen.length} del control de tiempo? No se borran del calendario ni de Tasks.`)) return;
+      chosen.forEach(erase);
+    }
+    selecting = false;
+    picked.clear();
+    refresh();
   }
 
   function bind(root) {
@@ -445,6 +454,8 @@
       if (Date.now() - loadedAt > 30000) load();
     },
     render,
+    batch,
+    selecting: () => selecting,
     newJob: () => openStart(null),
     // boton "Anadir a un trabajo" en las fichas de evento y tarea
     attach(item) {

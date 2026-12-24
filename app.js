@@ -1313,7 +1313,7 @@
       groups.get(key).push(t);
     });
     const gutter = (due) => {
-      if (!due) return '<span class="day-weekday">sin<br>fecha</span>';
+      if (!due) return '';
       const dt = parseYmd(due);
       return `<span class="day-weekday">${WEEKDAYS[dt.getDay()].toLowerCase()}</span><span class="day-date">${dt.getDate()}</span><span class="day-weekday">${MONTHS[dt.getMonth()]}</span>`;
     };
@@ -1339,7 +1339,7 @@
       html = '<div class="empty-state">Esta lista esta vacia. Pulsa + para anadir una tarea.</div>';
     } else {
       groups.forEach((rows, due) => {
-        html += `<div class="day-block task-day ${due && due < today ? 'is-overdue' : ''} ${due === today ? 'is-today' : ''}"><div class="day-gutter">${gutter(due)}</div><div class="day-body">${rows.map(renderRow).join('')}</div></div>`;
+        html += rows.map((t) => `<div class="day-block task-day ${due && due < today ? 'is-overdue' : ''} ${due === today ? 'is-today' : ''}"><div class="day-gutter">${gutter(due)}</div><div class="day-body">${renderRow(t)}</div></div>`).join('');
       });
       if (completed.length) {
         html += `<button class="collapse-btn" id="btnToggleCompleted"><span>Completadas (${completed.length})</span><span>${state.showCompletedTasks ? '▲' : '▼'}</span></button>`;
@@ -1838,26 +1838,46 @@
       el.classList.toggle('is-picked', selection.has(el.dataset.id || el.dataset.noteId));
     });
     document.body.classList.toggle('is-selecting', selection.size > 0);
+    let actions = null;
+    if (selection.size && state.tab === 'tasks') {
+      actions = [['done', selectedTasks().every((x) => x.t.completed) ? 'Reabrir' : 'Completar'], ['date', 'Fecha'], ['delete', 'Borrar']];
+    } else if (selection.size && state.tab === 'notes') {
+      const notes = selectedNotes();
+      actions = [['tag', 'Etiquetar'], ['pin', notes.every((n) => n.fijada) ? 'Desfijar' : 'Fijar'],
+        ['archive', notes.every((n) => n.archivada) ? 'Recuperar' : 'Archivar'], ['delete', 'Borrar']];
+    }
+    // casilla marcada en cada elemento mientras se selecciona
+    document.querySelectorAll('.task-item[data-id], .note-card[data-note-id]').forEach((el) => {
+      let box = el.querySelector(':scope > .sel-box');
+      if (!selection.size) { if (box) box.remove(); return; }
+      if (!box) {
+        box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'sel-box';
+        box.tabIndex = -1;
+        el.prepend(box);
+      }
+      box.checked = el.classList.contains('is-picked');
+    });
+    if (state.tab !== 'time') selBar(selection.size, actions);
+  }
+
+  function selBar(count, actions) {
     let bar = document.getElementById('selBar');
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'selBar';
       bar.addEventListener('click', (e) => {
         const b = e.target.closest('[data-batch]');
-        if (b) runBatch(b.dataset.batch);
+        if (!b) return;
+        if (state.tab === 'time') window.Tiempo.batch(b.dataset.batch);
+        else runBatch(b.dataset.batch);
       });
       document.body.appendChild(bar);
     }
-    let actions = [];
-    if (state.tab === 'tasks') {
-      actions = [['done', selectedTasks().every((x) => x.t.completed) ? 'Reabrir' : 'Completar'], ['date', 'Fecha'], ['delete', 'Borrar']];
-    } else if (state.tab === 'notes') {
-      const notes = selectedNotes();
-      actions = [['tag', 'Etiquetar'], ['pin', notes.every((n) => n.fijada) ? 'Desfijar' : 'Fijar'],
-        ['archive', notes.every((n) => n.archivada) ? 'Recuperar' : 'Archivar'], ['delete', 'Borrar']];
-    }
-    bar.innerHTML = `<button data-batch="cancel" aria-label="Cancelar selección">✕</button><b>${selection.size}</b>`
-      + actions.map(([k, label]) => `<button data-batch="${k}">${label}</button>`).join('');
+    document.body.classList.toggle('is-selecting', Boolean(actions));
+    bar.innerHTML = actions ? `<button data-batch="cancel" aria-label="Cancelar selección">✕</button><b>${count}</b>`
+      + actions.map(([k, label]) => `<button data-batch="${k}">${label}</button>`).join('') : '';
   }
 
   function bindSelection() {
@@ -2086,16 +2106,20 @@
   }
 
   // --- Boton atras de Android: cierra ventana, vuelve a Agenda y despues sale ---
-  let backArmed = false;
+  let backDepth = 0;
   const modalIsOpen = () => !document.getElementById('modalBackdrop').classList.contains('hidden');
+  const isSelecting = () => selection.size > 0 || window.Tiempo.selecting();
   function armBack() {
-    if (!backArmed && (state.tab !== 'agenda' || modalIsOpen())) { history.pushState({ guard: 1 }, ''); backArmed = true; }
+    const want = (state.tab !== 'agenda' ? 1 : 0) + (modalIsOpen() || isSelecting() ? 1 : 0);
+    while (backDepth < want) history.pushState({ depth: ++backDepth }, '');
   }
   window.addEventListener('popstate', () => {
-    backArmed = false;
-    if (selection.size && !modalIsOpen()) { clearSelection(); armBack(); return; }
+    backDepth = Math.max(0, backDepth - 1);
     if (modalIsOpen()) {
       if (!document.getElementById('ntBody') || confirm('¿Cerrar sin guardar los cambios?')) closeModal();
+    } else if (isSelecting()) {
+      clearSelection();
+      window.Tiempo.batch('cancel');
     } else if (state.tab !== 'agenda') switchTab('agenda');
     else { history.back(); return; }
     armBack();
@@ -2265,7 +2289,7 @@
     window.addEventListener('resize', movePill);
     requestAnimationFrame(movePill);
     bindSelection();
-    window.Tiempo.init({ state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
+    window.Tiempo.init({ selBar, armBack, state, esc, openModal, closeModal, apiCall, toast, showUndo, toggleTask, switchTab, todayYmd, formatDayPretty, addDays, WEEKDAYS });
     document.addEventListener('change', (e) => {
       const key = { cfgTheme: 'atrabajar-theme', cfgAccent: 'atrabajar-accent' }[e.target.id];
       if (!key) return;
