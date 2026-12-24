@@ -1296,3 +1296,18 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #viewTime .proj-bar .chip { flex:none; }
 .proj { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
 .part-time { display:block; }
+
+/* v25: cabecera del color de enfasis, con texto blanco (tambien en oscuro) */
+:root { --head:#ac403b; }
+:root[data-accent="azul"] { --head:#2f5d8a; }
+:root[data-accent="verde"] { --head:#356b48; }
+:root[data-accent="naranja"] { --head:#9c521b; }
+:root[data-accent="morado"] { --head:#6b4f93; }
+:root[data-accent="amarillo"] { --head:#755d00; }
+.app-header { background:var(--head); color:#fff; border-bottom-color:transparent; }
+.app-header .app-title, .app-header .icon-btn { color:#fff; }
+.app-header .icon-btn:active { background:rgba(255,255,255,.18); }
+.app-header .icon-btn:focus-visible { outline-color:#fff; }
+.app-header .status-pill { background:var(--surface); color:var(--text); }
+.nav-pill { width:74px; height:56px; border-radius:28px; }
+.fab-today { background:var(--accent); color:var(--on-accent); border:2px solid var(--surface); }

@@ -2109,7 +2109,7 @@
     const b = nav.getBoundingClientRect();
     let pill = nav.querySelector('.nav-pill');
     if (!pill) { pill = document.createElement('span'); pill.className = 'nav-pill'; nav.prepend(pill); }
-    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 42}px, ${a.top - b.top + a.height / 2 - 27}px)`;
+    pill.style.transform = `translate(${a.left - b.left + a.width / 2 - 37}px, ${a.top - b.top + a.height / 2 - 28}px)`;
   }
 
   function init() {

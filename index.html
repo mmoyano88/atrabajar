@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#d5dce6" />
+  <meta name="theme-color" content="#ac403b" />
   <script>
     window.applyTheme = function () {
       var p = 'light'; try { p = localStorage.getItem('atrabajar-theme') || p; } catch (e) {}
@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = p;
       var a = 'rojo'; try { a = localStorage.getItem('atrabajar-accent') || a; } catch (e) {}
       document.documentElement.dataset.accent = a;
-      document.querySelector('meta[name="theme-color"]').content = p === 'dark' ? '#15181d' : '#d5dce6';
+      document.querySelector('meta[name="theme-color"]').content = { rojo: '#ac403b', azul: '#2f5d8a', verde: '#356b48', naranja: '#9c521b', morado: '#6b4f93', amarillo: '#755d00' }[a] || '#ac403b';
     };
     window.applyTheme();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', window.applyTheme);
