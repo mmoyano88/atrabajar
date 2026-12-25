@@ -5,7 +5,7 @@
   const STORAGE_CACHE = 'agenda_mm_cache_v1';
   const STORAGE_CALS = 'agenda_mm_visible_cals_v1';
 
-  const WEEKDAYS = ['DOM', 'LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
+  const WEEKDAYS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
   const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const EMOJI_PRESETS = ['📝', '🎥', '📷', '✅', '💡', '📌', '🗓️', '⚙️', '📋', '⭐', '🔥', '🏠'];
 
@@ -143,7 +143,7 @@
           isTarget: true,
           canEdit: true,
           title: 'Grabacion ejemplo cliente',
-          description: 'Pulsa para editar o pulsa + en cualquier dia vacio.',
+          description: 'Pulsa para editar o pulsa + en cualquier día vacio.',
           location: 'Pozoblanco',
           allDay: false,
           startDate: t,
@@ -244,7 +244,7 @@
         signal: controller.signal,
       });
     } catch (err) {
-      throw makeError(err && err.name === 'AbortError' ? 'Tiempo de espera agotado.' : 'Sin conexion con el servidor.', true);
+      throw makeError(err && err.name === 'AbortError' ? 'Tiempo de espera agotado.' : 'Sin conexión con el servidor.', true);
     } finally {
       clearTimeout(timer);
     }
@@ -627,7 +627,7 @@
     state.isSyncing = true;
     updateStatus();
     try {
-      // Lo pendiente de guardar sale primero (si hay conexion).
+      // Lo pendiente de guardar sale primero (si hay conexión).
       if (outbox.ops.some((o) => o.status === 'pending')) await processOutbox();
       const epoch = outbox.epoch;
       const data = await apiCall('bootstrap', {
@@ -867,9 +867,9 @@
       });
 
       const renderEv = ({ ev, dayIndex, totalDays }) => {
-        const multiChip = totalDays > 1 ? ` <span class="multiday-chip">Dia ${dayIndex}/${totalDays}</span>` : '';
+        const multiChip = totalDays > 1 ? ` <span class="multiday-chip">Día ${dayIndex}/${totalDays}</span>` : '';
         const timeStr = ev.allDay
-          ? 'Todo el dia'
+          ? 'Todo el día'
           : (ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || '');
 
         if (ev.isTarget) {
@@ -890,7 +890,7 @@
             <span class="event-ref-time">${esc(ev.allDay ? 'Dia' : ev.startTime)}</span>
           </button>`;
       };
-      // Todo el dia y notas arriba; despues manana (antes de las 14:00) y tarde.
+      // Todo el día y notas arriba; despues manana (antes de las 14:00) y tarde.
       const half = (x) => (x.ev.allDay || (x.dayIndex > 1) ? 0 : ((x.ev.startTime || '') < '14:00' ? 1 : 2));
       const part = (h) => list.filter((x) => half(x) === h).map(renderEv).join('');
       const tasksHtml = dayTasks.map((t) => `<div class="day-task" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
@@ -899,8 +899,8 @@
       const dt = parseYmd(d);
       const halfRow = (i, html, pm) => `<div class="day-half ${pm ? 'is-pm' : ''}"><span class="half-icon">${i}</span>${html ? `<div class="day-events">${html}</div>` : ''}</div>`;
       const body = isEmpty
-        ? `<div class="free-halves">${halfRow('☀︎', '')}${halfRow('☾', '', true)}</div>`
-        : `<div class="day-events">${part(0)}${tasksHtml}</div>${halfRow('☀︎', part(1))}${halfRow('☾', part(2), true)}`;
+        ? `<div class="free-halves">${halfRow('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>', '')}${halfRow('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/></svg>', '', true)}</div>`
+        : `<div class="day-events">${part(0)}${tasksHtml}</div>${halfRow('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>', part(1))}${halfRow('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/></svg>', part(2), true)}`;
       parts.push(`
         <div class="day-block ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}" id="day-${d}">
           <button class="day-gutter" data-add-date="${d}" aria-label="Añadir evento el ${formatDayPretty(d)}">
@@ -957,7 +957,7 @@
     });
     if (!current) return;
     state.viewDate = date;
-    // La semana (lunes a domingo) del dia marcado siempre a la vista.
+    // La semana (lunes a domingo) del día marcado siempre a la vista.
     const left = Array.from(strip.children).indexOf(current.parentNode) * strip.clientWidth;
     if (Math.abs(strip.scrollLeft - left) > 1) strip.scrollLeft = left;
   }
@@ -1026,10 +1026,10 @@
         ${ev.recurringEventId ? '<p class="helper-note">Este evento forma parte de una serie recurrente: al guardar se actualizara solo esta ocurrencia.</p>' : ''}
         <div class="field">
           <label for="evTitle">Título</label>
-          <input id="evTitle" type="text" placeholder="Ej. Grabacion en Dos Torres" value="${esc(ev.title)}" />
+          <input id="evTitle" type="text" placeholder="Ej. Grabación en Dos Torres" value="${esc(ev.title)}" />
         </div>
         <label class="toggle-row">
-          <span>Todo el dia</span>
+          <span>Todo el día</span>
           <input id="evAllDay" type="checkbox" ${ev.allDay ? 'checked' : ''} />
         </label>
         <div class="field-row">
@@ -1054,7 +1054,7 @@
         </div>
         <div class="field">
           <label for="evLocation">Ubicación</label>
-          <input id="evLocation" type="text" placeholder="Lugar o direccion" value="${esc(ev.location)}" />
+          <input id="evLocation" type="text" placeholder="Lugar o dirección" value="${esc(ev.location)}" />
         </div>
         <div class="field">
           <label for="evDescription">Descripción</label>
@@ -1063,14 +1063,14 @@
         <div class="field">
           <label>Color</label>
           <div class="color-dots" id="evColorDots">
-            <button type="button" class="color-dot-btn ${!ev.colorId ? 'is-selected' : ''}" style="--dot-color:#2c2c2e" data-color-id="" title="Por defecto">•</button>
+            <button type="button" class="color-dot-btn ${!ev.colorId ? 'is-selected' : ''}" style="--dot-color:${esc((((state.data && state.data.calendars) || []).find((c) => c.isTarget) || {}).color || '#E53935')}" data-color-id="" title="Por defecto"></button>
             ${colors.map((c) => `
               <button type="button" class="color-dot-btn ${ev.colorId === c.id ? 'is-selected' : ''}" style="--dot-color:${esc(c.hex)}" data-color-id="${esc(c.id)}" title="${esc(c.name)}"></button>
             `).join('')}
           </div>
         </div>
         <details class="details-box">
-          <summary>Mas opciones</summary>
+          <summary>Más opciones</summary>
           <div class="details-content">
             <div class="field">
               <label for="evReminder">Recordatorio</label>
@@ -1080,7 +1080,7 @@
                 <option value="10" ${remVal === '10' ? 'selected' : ''}>10 minutos antes</option>
                 <option value="30" ${remVal === '30' ? 'selected' : ''}>30 minutos antes</option>
                 <option value="60" ${remVal === '60' ? 'selected' : ''}>1 hora antes</option>
-                <option value="1440" ${remVal === '1440' ? 'selected' : ''}>1 dia antes</option>
+                <option value="1440" ${remVal === '1440' ? 'selected' : ''}>1 día antes</option>
               </select>
             </div>
             ${!isEdit ? `
@@ -1244,7 +1244,7 @@
   }
 
   function openReadOnlyEventModal(ev) {
-    const timeStr = ev.allDay ? 'Todo el dia' : `${ev.startTime} - ${ev.endTime}`;
+    const timeStr = ev.allDay ? 'Todo el día' : `${ev.startTime} - ${ev.endTime}`;
     openModal(`
       <div class="sheet-header">
         <h2 class="sheet-title">${esc(ev.calendarName)}</h2>
@@ -1717,7 +1717,7 @@
         </div>
         <div class="field">
           <label for="ntTitle">Título</label>
-          <input id="ntTitle" type="text" placeholder="Titulo de la nota" value="${esc(note.titulo)}" />
+          <input id="ntTitle" type="text" placeholder="Título de la nota" value="${esc(note.titulo)}" />
         </div>
         <div class="field">
           <label for="ntSub">Subtítulo</label>
@@ -1726,14 +1726,14 @@
         <div class="field">
           <label for="ntBody">Texto</label>
           <div class="md-toolbar">
-            ${[['w','**','<b>N</b>','Negrita'],['w','*','<i>C</i>','Cursiva'],['w','__','<u>S</u>','Subrayado'],['w','~~','<s>T</s>','Tachado'],['p','# ','N1','Título 1'],['p','## ','N2','Título 2'],['p','### ','N3','Título 3'],['p','- [ ] ','☐','Casilla'],['p','- ','•','Lista'],['p','1. ','1.','Lista numerada'],['p','> ','❝','Cita'],['w','`','&lt;/&gt;','Código'],['l','','🔗','Enlace']]
+            ${[['w','**','<b>N</b>','Negrita'],['w','*','<i>C</i>','Cursiva'],['w','__','<u>S</u>','Subrayado'],['w','~~','<s>T</s>','Tachado'],['p','# ','N1','Título 1'],['p','## ','N2','Título 2'],['p','### ','N3','Título 3'],['p','- [ ] ','☐','Casilla'],['p','- ','•','Lista'],['p','1. ','1.','Lista numerada'],['p','> ','❝','Cita'],['w','`','&lt;/&gt;','Código'],['l','','<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14l4-4M9 7l2-2a4 4 0 0 1 6 6l-2 2M15 17l-2 2a4 4 0 0 1-6-6l2-2"/></svg>','Enlace']]
               .map(([k, v, label, title]) => `<button type="button" class="md-tool-btn" data-md="${k}" data-val="${v}" title="${title}" aria-label="${title}">${label}</button>`).join('')}
           </div>
           <textarea id="ntBody" rows="7" placeholder="Escribe texto o usa - [ ] para casillas...">${esc(note.cuerpo_md)}</textarea>
         </div>
         <div class="field">
           <label for="ntTags">Etiquetas</label>
-          <input id="ntTags" type="text" placeholder="trabajo, video, ideas" value="${esc((note.etiquetas || []).join(', '))}" />
+          <input id="ntTags" type="text" placeholder="trabajo, vídeo, ideas" value="${esc((note.etiquetas || []).join(', '))}" />
         </div>
         <div class="field-row">
           <label class="toggle-row"><span>Fijada</span><input id="ntPin" type="checkbox" ${note.fijada ? 'checked' : ''} /></label>
@@ -2131,7 +2131,7 @@
 
     openModal(`
       <div class="sheet-header">
-        <h2 class="sheet-title">Ajustes y conexión Google</h2>
+        <h2 class="sheet-title">Ajustes</h2>
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
@@ -2242,6 +2242,30 @@
       }
       if (!footer.querySelector('button')) footer.remove();
     }
+    const more = sheet.querySelector('details.details-box');
+    if (more) {
+      // Sin quitar el foco: así el teclado no se cierra y el toque no se pierde.
+      more.querySelector('summary').addEventListener('mousedown', (e) => e.preventDefault());
+      more.addEventListener('toggle', () => { if (more.open) more.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    }
+    const due = sheet.querySelector('#tkDue');
+    if (due) {
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'chip clear-due';
+      clear.textContent = 'Quitar fecha';
+      clear.onclick = () => { due.value = ''; due.dispatchEvent(new Event('input', { bubbles: true })); due.dispatchEvent(new Event('change', { bubbles: true })); };
+      due.after(clear);
+    }
+    const emoji = sheet.querySelector('#ntEmoji');
+    const title = sheet.querySelector('#ntTitle');
+    if (emoji && title) {
+      const head = document.createElement('div');
+      head.className = 'note-head';
+      const first = emoji.closest('.field');
+      first.before(head);
+      head.append(first, title.closest('.field'));
+    }
     ['cfgTheme', 'cfgAccent', 'tkList', 'trFase'].forEach((id) => {
       const sel = sheet.querySelector('#' + id);
       if (!sel) return;
@@ -2252,9 +2276,19 @@
         b.type = 'button';
         b.className = 'chip' + (o.selected ? ' is-active' : '');
         b.textContent = o.textContent;
+        if (id === 'cfgAccent') {
+          const hex = { rojo: '#ac403b', azul: '#2f5d8a', verde: '#356b48', naranja: '#9c521b', morado: '#6b4f93', amarillo: '#755d00' }[o.value.toLowerCase()];
+          if (hex) {
+            b.textContent = '';
+            b.className = 'color-dot-btn' + (o.selected ? ' is-selected' : '');
+            b.style.setProperty('--dot-color', hex);
+            b.style.background = hex;
+            b.setAttribute('aria-label', o.textContent);
+          }
+        }
         b.onclick = () => {
           sel.value = o.value;
-          row.querySelectorAll('.chip').forEach((x) => x.classList.toggle('is-active', x === b));
+          Array.from(row.children).forEach((x) => { x.classList.toggle('is-active', x === b); x.classList.toggle('is-selected', x === b); });
           sel.dispatchEvent(new Event('change', { bubbles: true }));
         };
         row.appendChild(b);
@@ -2418,6 +2452,8 @@
       state.data = cached;
       renderActive();
       scrollToToday('auto');
+      // La fuente propia recoloca la lista al llegar: volver a hoy cuando ya está.
+      if (document.fonts) document.fonts.ready.then(() => setTimeout(() => { if (state.tab === 'agenda') { scrollToToday('auto'); state.viewDate = null; } }, 150));
     }
 
     registerServiceWorker();

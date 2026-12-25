@@ -1387,3 +1387,22 @@ body.is-selecting .fab, body.is-selecting .fab-today, body.is-selecting .run-bar
 .ask p { margin:0 0 24px; font-size:16px; }
 .ask div div { display:flex; gap:8px; }
 .ask button { flex:1; min-height:48px; border-radius:24px; }
+
+/* ===== v30 ===== */
+.event-card { margin-left:18px; padding-left:11px; }
+.half-icon { gap:12px; }
+.half-icon svg { flex:none; margin-left:4px; }
+.day-task .task-check { width:18px; height:18px; margin:0 3px; position:relative; font-size:11px; }
+.day-task .task-check::before { content:''; position:absolute; inset:-12px; }
+.color-dots { padding:4px; gap:12px; }
+.md-toolbar { flex-wrap:nowrap; }
+.sheet .run-actions { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+.note-head { display:flex; gap:8px; align-items:flex-end; }
+.note-head > .field:first-child { flex:none; }
+.note-head > .field:last-child { flex:1; min-width:0; }
+.clear-due { align-self:flex-start; margin-top:8px; }
+/* Lo seleccionado va relleno */
+.chip.is-active, :root[data-theme] .chip.is-active, :root[data-theme][data-accent] .chip.is-active { background:var(--head); border-color:var(--head); color:#fff; }
+.chip.is-active span, .chip.is-active i { box-shadow:0 0 0 1px #fff; }
+.event-card { width:calc(100% - 18px); }
+.note-head input { height:48px; box-sizing:border-box; }
