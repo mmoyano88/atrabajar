@@ -1406,8 +1406,8 @@ body.is-selecting .fab, body.is-selecting .fab-today, body.is-selecting .run-bar
 .chip.is-active span, .chip.is-active i { box-shadow:0 0 0 1px #fff; }
 .event-card { width:calc(100% - 18px); }
 .note-head input { height:48px; box-sizing:border-box; }
-/* ===== v32: hoy se distingue solo por el tono, sin contornos ===== */
-:root:not([data-theme="dark"])[data-accent] { --today:color-mix(in srgb, var(--head) 24%, #ffffff); }
-:root[data-theme="dark"][data-accent] { --today:color-mix(in srgb, var(--head) 30%, #1e1e1e); }
-.day-block.is-today, .day-block.task-day.is-today { background:var(--today); }
-.day-block.is-today .half-icon::after { border-color:color-mix(in srgb, var(--text) 25%, transparent); }
+/* ===== v33: hoy con un tinte suave en Agenda; en Tareas basta la bola del día ===== */
+:root:not([data-theme="dark"])[data-accent] { --today:oklch(from var(--head) 0.94 0.03 h); }
+:root[data-theme="dark"][data-accent] { --today:color-mix(in srgb, var(--head) 18%, #1e1e1e); }
+.day-block.is-today { background:var(--today); }
+.day-block.task-day.is-today { background:var(--surface); }
