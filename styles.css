@@ -1411,3 +1411,32 @@ body.is-selecting .fab, body.is-selecting .fab-today, body.is-selecting .run-bar
 :root[data-theme="dark"][data-accent] { --today:color-mix(in srgb, var(--head) 18%, #1e1e1e); }
 .day-block.is-today { background:var(--today); }
 .day-block.task-day.is-today { background:var(--surface); }
+
+/* ===== v34: pantallas anchas (PC y tablet en horizontal) ===== */
+#agendaSide { display:none; }
+@media (min-width:900px) {
+  #viewAgenda.is-active { display:grid; grid-template-columns:300px minmax(0,1fr); column-gap:24px; align-content:start; max-width:1200px; }
+  #viewAgenda > * { grid-column:2; }
+  #viewAgenda > .week-strip { display:none; }
+  #agendaSide { display:flex; flex-direction:column; gap:16px; grid-column:1; grid-row:1 / span 20; position:sticky; top:calc(var(--header-h) + 16px); align-self:start; max-height:calc(100dvh - var(--header-h) - 32px); }
+  .side-card { background:var(--surface); border-radius:16px; padding:16px; }
+  .side-month { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; font-size:16px; }
+  .side-month button { width:40px; height:40px; font-size:22px; }
+  .side-grid { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:14px; }
+  .side-grid span { font-size:12px; color:var(--text-muted); line-height:32px; }
+  .side-grid button { height:36px; border-radius:18px; font-size:14px; }
+  .side-grid button.is-today { background:var(--head); color:#fff; font-weight:600; }
+  .side-tasks { overflow-y:auto; min-height:120px; }
+  .side-tasks h3 { margin:0 0 4px; font-size:12px; font-weight:400; color:var(--text-muted); }
+  .side-task { display:flex; align-items:center; gap:12px; min-height:48px; }
+  .side-task .task-check { flex:none; width:20px; height:20px; }
+  .side-title { flex:1; min-width:0; text-align:left; font-size:14px; }
+  .side-task small { color:var(--text-muted); font-size:12px; }
+  #viewNotes { max-width:1100px; }
+  .notes-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; align-items:start; }
+  .notes-grid > * { margin:0; }
+  .notes-grid > :not(.note-card) { grid-column:1 / -1; }
+  .modal-backdrop:not(:has(#globalSearch)) { justify-content:flex-end; align-items:stretch; }
+  .sheet:not(:has(#globalSearch)) { width:440px; max-width:440px; height:100dvh; max-height:100dvh; border-radius:0; margin:0; }
+}
+@media (min-width:900px) { .day-block { scroll-margin-top:calc(var(--header-h) + 8px); } }

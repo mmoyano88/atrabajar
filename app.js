@@ -820,8 +820,57 @@
     else renderNotes();
   }
 
+  // Columna izquierda en pantallas anchas: calendario del mes y tareas pendientes.
+  function renderSide() {
+    const view = document.getElementById('viewAgenda');
+    let side = document.getElementById('agendaSide');
+    if (!side) {
+      side = document.createElement('aside');
+      side.id = 'agendaSide';
+      view.prepend(side);
+      side.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.month) {
+          const m = parseYmd(state.sideMonth);
+          m.setMonth(m.getMonth() + Number(b.dataset.month), 1);
+          state.sideMonth = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}-01`;
+          renderSide();
+        } else if (b.dataset.day) {
+          const block = document.getElementById(`day-${b.dataset.day}`);
+          if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (b.dataset.check) {
+          toggleTask(b.dataset.check);
+          renderSide();
+        } else if (b.dataset.task) {
+          const task = Object.values(state.data.tasksByList || {}).flat().find((t) => t.id === b.dataset.task);
+          if (task) openTaskModal(task);
+        }
+      });
+    }
+    const today = todayYmd();
+    if (!state.sideMonth) state.sideMonth = `${today.slice(0, 7)}-01`;
+    const first = parseYmd(state.sideMonth);
+    const total = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    const month = first.toLocaleDateString('es-ES', { month: 'long' });
+    const name = `${month[0].toUpperCase()}${month.slice(1)} ${first.getFullYear()}`;
+    let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<span>${d}</span>`).join('');
+    cells += '<i></i>'.repeat((first.getDay() + 6) % 7);
+    for (let n = 1; n <= total; n++) {
+      const d = `${state.sideMonth.slice(0, 8)}${String(n).padStart(2, '0')}`;
+      cells += `<button type="button" data-day="${d}" class="${d === today ? 'is-today' : ''}">${n}</button>`;
+    }
+    const pending = Object.values(state.data.tasksByList || {}).flat()
+      .filter((t) => !t.completed)
+      .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+    const rows = pending.map((t) => `<div class="side-task" style="--list:${listColor(t.taskListId)}"><button type="button" class="task-check" data-check="${esc(t.id)}" aria-label="Completar"></button><button type="button" class="side-title" data-task="${esc(t.id)}">${esc(t.title)}</button><small>${t.due ? `${parseYmd(t.due).getDate()}/${parseYmd(t.due).getMonth() + 1}` : ''}</small></div>`).join('');
+    side.innerHTML = `<div class="side-card"><div class="side-month"><button type="button" data-month="-1" aria-label="Mes anterior">‹</button><strong>${name}</strong><button type="button" data-month="1" aria-label="Mes siguiente">›</button></div><div class="side-grid">${cells}</div></div>
+      <div class="side-card side-tasks"><h3>Tareas pendientes</h3>${rows || '<p>Nada pendiente</p>'}</div>`;
+  }
+
   // --- Render AGENDA ---
   function renderAgenda() {
+    renderSide();
     const container = document.getElementById('dayList');
     const today = todayYmd();
     const visibleSet = new Set(
@@ -869,7 +918,7 @@
       const renderEv = ({ ev, dayIndex, totalDays }) => {
         const multiChip = totalDays > 1 ? ` <span class="multiday-chip">Día ${dayIndex}/${totalDays}</span>` : '';
         const timeStr = ev.allDay
-          ? 'Todo el día'
+          ? ''
           : (ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || '');
 
         if (ev.isTarget) {
@@ -887,7 +936,7 @@
           <button class="event-ref" style="--ev-color:${esc(ev.calendarColor || '#666')}" data-event-id="${esc(ev.id)}">
             <span class="event-ref-dot"></span>
             <span class="event-ref-title">${esc(ev.title)}${totalDays > 1 ? ` (${dayIndex}/${totalDays})` : ''}</span>
-            <span class="event-ref-time">${esc(ev.allDay ? 'Día' : ev.startTime)}</span>
+            <span class="event-ref-time">${esc(ev.allDay ? '' : ev.startTime)}</span>
           </button>`;
       };
       // Todo el día y notas arriba; despues manana (antes de las 14:00) y tarde.
@@ -944,7 +993,8 @@
   function markViewing() {
     if (state.tab !== 'agenda') return;
     const strip = document.getElementById('weekStrip');
-    const limit = strip.getBoundingClientRect().bottom + 20;
+    // En pantallas anchas la tira está oculta: cuenta desde debajo de la cabecera.
+    const limit = strip.offsetParent ? strip.getBoundingClientRect().bottom + 20 : 100;
     const block = Array.from(document.querySelectorAll('#dayList .day-block')).find((el) => el.getBoundingClientRect().bottom > limit);
     if (!block) return;
     const date = block.id.slice(4);
