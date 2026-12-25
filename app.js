@@ -887,7 +887,7 @@
           <button class="event-ref" style="--ev-color:${esc(ev.calendarColor || '#666')}" data-event-id="${esc(ev.id)}">
             <span class="event-ref-dot"></span>
             <span class="event-ref-title">${esc(ev.title)}${totalDays > 1 ? ` (${dayIndex}/${totalDays})` : ''}</span>
-            <span class="event-ref-time">${esc(ev.allDay ? 'Dia' : ev.startTime)}</span>
+            <span class="event-ref-time">${esc(ev.allDay ? 'Día' : ev.startTime)}</span>
           </button>`;
       };
       // Todo el día y notas arriba; despues manana (antes de las 14:00) y tarde.
