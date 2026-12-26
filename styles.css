@@ -1450,3 +1450,9 @@ body.is-wide #rightCol { width:100%; margin:0; }
 body.is-wide .day-block { scroll-margin-top:0; }
 html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
 #modBody { margin-top:12px; }
+/* ===== v36: en vertical, cada día es una tarjeta; la barra de semana sigue de lado a lado ===== */
+@media (max-width:899px) {
+  #viewAgenda .day-block { margin:0 0 8px; border-radius:16px; padding-left:8px; padding-right:12px; gap:0; }
+  #viewAgenda #dayList { padding-top:8px; }
+}
+@media (max-width:899px) { #viewAgenda .day-block { scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top) + 88px); } }
