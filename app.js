@@ -665,7 +665,7 @@
       state.isSyncing = false;
       updateStatus();
       renderActive();
-      if (!state._scrolledOnce && state.tab === 'agenda') {
+      if (!state._scrolledOnce && (state.tab === 'agenda' || wide.matches)) {
         state._scrolledOnce = true;
         setTimeout(() => {
           const el = document.getElementById(`day-${todayYmd()}`);
@@ -791,7 +791,38 @@
   }
 
   // --- Navegacion ---
+  // Pantalla ancha (tablet en horizontal o PC): agenda fija y módulo a la derecha.
+  const wide = window.matchMedia('(min-width:900px)');
+  const MODULES = { tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
+
+  function applyLayout() {
+    const main = document.getElementById('viewAgenda').parentNode;
+    let col = document.getElementById('rightCol');
+    if (!col) {
+      col = document.createElement('div');
+      col.id = 'rightCol';
+      col.innerHTML = `<aside id="agendaSide"></aside><div id="modCard"><div id="modTabs">${Object.entries(MODULES).map(([k, v]) => `<button type="button" data-mod="${k}">${v}</button>`).join('')}<button type="button" id="modAdd" aria-label="Añadir">+</button></div><div id="modBody"></div></div>`;
+      main.appendChild(col);
+      col.querySelector('#modTabs').addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.mod) switchTab(b.dataset.mod);
+        else if (state.tab === 'tasks') openTaskModal();
+        else if (state.tab === 'time') window.Tiempo.newJob();
+        else openNoteEditModal();
+      });
+      bindSide(col.querySelector('#agendaSide'));
+    }
+    const host = wide.matches ? col.querySelector('#modBody') : main;
+    ['viewTasks', 'viewNotes', 'viewTime'].forEach((id) => host.appendChild(document.getElementById(id)));
+    document.body.classList.toggle('is-wide', wide.matches);
+  }
+
   function switchTab(tab) {
+    if (wide.matches) {
+      if (tab === 'agenda') tab = state.module || 'tasks';
+      state.module = tab;
+    }
     state.tab = tab;
     clearSelection();
     const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
@@ -805,49 +836,32 @@
     });
     const map = { agenda: 'viewAgenda', tasks: 'viewTasks', notes: 'viewNotes', time: 'viewTime' };
     document.getElementById(map[tab]).classList.add('is-active');
+    if (wide.matches) {
+      document.getElementById('viewAgenda').classList.add('is-active');
+      document.querySelectorAll('#modTabs [data-mod]').forEach((b) => b.classList.toggle('is-active', b.dataset.mod === tab));
+      document.getElementById('modAdd').hidden = false;
+    }
     movePill();
     window.Tiempo.show();
     renderActive();
-    if (tab === 'agenda') { state.viewDate = null; scrollToToday('auto'); }
+    if (wide.matches) requestAnimationFrame(markViewing);
+    else if (tab === 'agenda') { state.viewDate = null; scrollToToday('auto'); }
     else window.scrollTo(0, 0);
     armBack();
   }
 
   function renderActive() {
+    if (wide.matches) renderAgenda();
     if (state.tab === 'time') window.Tiempo.render();
-    else if (state.tab === 'agenda') renderAgenda();
+    else if (state.tab === 'agenda') { if (!wide.matches) renderAgenda(); }
     else if (state.tab === 'tasks') renderTasks();
     else renderNotes();
   }
 
   // Columna izquierda en pantallas anchas: calendario del mes y tareas pendientes.
   function renderSide() {
-    const view = document.getElementById('viewAgenda');
-    let side = document.getElementById('agendaSide');
-    if (!side) {
-      side = document.createElement('aside');
-      side.id = 'agendaSide';
-      view.prepend(side);
-      side.addEventListener('click', (e) => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        if (b.dataset.month) {
-          const m = parseYmd(state.sideMonth);
-          m.setMonth(m.getMonth() + Number(b.dataset.month), 1);
-          state.sideMonth = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}-01`;
-          renderSide();
-        } else if (b.dataset.day) {
-          const block = document.getElementById(`day-${b.dataset.day}`);
-          if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else if (b.dataset.check) {
-          toggleTask(b.dataset.check);
-          renderSide();
-        } else if (b.dataset.task) {
-          const task = Object.values(state.data.tasksByList || {}).flat().find((t) => t.id === b.dataset.task);
-          if (task) openTaskModal(task);
-        }
-      });
-    }
+    const side = document.getElementById('agendaSide');
+    if (!side) return;
     const today = todayYmd();
     if (!state.sideMonth) state.sideMonth = `${today.slice(0, 7)}-01`;
     const first = parseYmd(state.sideMonth);
@@ -860,12 +874,23 @@
       const d = `${state.sideMonth.slice(0, 8)}${String(n).padStart(2, '0')}`;
       cells += `<button type="button" data-day="${d}" class="${d === today ? 'is-today' : ''}">${n}</button>`;
     }
-    const pending = Object.values(state.data.tasksByList || {}).flat()
-      .filter((t) => !t.completed)
-      .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
-    const rows = pending.map((t) => `<div class="side-task" style="--list:${listColor(t.taskListId)}"><button type="button" class="task-check" data-check="${esc(t.id)}" aria-label="Completar"></button><button type="button" class="side-title" data-task="${esc(t.id)}">${esc(t.title)}</button><small>${t.due ? `${parseYmd(t.due).getDate()}/${parseYmd(t.due).getMonth() + 1}` : ''}</small></div>`).join('');
-    side.innerHTML = `<div class="side-card"><div class="side-month"><button type="button" data-month="-1" aria-label="Mes anterior">‹</button><strong>${name}</strong><button type="button" data-month="1" aria-label="Mes siguiente">›</button></div><div class="side-grid">${cells}</div></div>
-      <div class="side-card side-tasks"><h3>Tareas pendientes</h3>${rows || '<p>Nada pendiente</p>'}</div>`;
+    side.innerHTML = `<div class="side-card"><div class="side-month"><button type="button" data-month="-1" aria-label="Mes anterior">‹</button><strong>${name}</strong><button type="button" data-month="1" aria-label="Mes siguiente">›</button></div><div class="side-grid">${cells}</div></div>`;
+  }
+
+  function bindSide(side) {
+    side.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.month) {
+        const m = parseYmd(state.sideMonth);
+        m.setMonth(m.getMonth() + Number(b.dataset.month), 1);
+        state.sideMonth = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}-01`;
+        renderSide();
+      } else if (b.dataset.day) {
+        const day = document.getElementById(`day-${b.dataset.day}`);
+        if (day) day.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
   }
 
   // --- Render AGENDA ---
@@ -986,12 +1011,12 @@
   // El recuadro de la tira sigue al dia que se esta viendo en la agenda.
   // "hoy" solo asoma en Agenda cuando se está viendo otro día.
   function syncToday() {
-    const away = state.tab === 'agenda' && !!state.viewDate && state.viewDate !== todayYmd();
+    const away = (state.tab === 'agenda' || wide.matches) && !!state.viewDate && state.viewDate !== todayYmd();
     document.getElementById('btnToday').classList.toggle('is-away', away);
   }
 
   function markViewing() {
-    if (state.tab !== 'agenda') return;
+    if (state.tab !== 'agenda' && !wide.matches) return;
     const strip = document.getElementById('weekStrip');
     // En pantallas anchas la tira está oculta: cuenta desde debajo de la cabecera.
     const limit = strip.offsetParent ? strip.getBoundingClientRect().bottom + 20 : 100;
@@ -2155,7 +2180,7 @@
   const modalIsOpen = () => !document.getElementById('modalBackdrop').classList.contains('hidden');
   const isSelecting = () => selection.size > 0 || window.Tiempo.selecting();
   function armBack() {
-    const want = (state.tab !== 'agenda' ? 1 : 0) + (modalIsOpen() || isSelecting() ? 1 : 0);
+    const want = (state.tab !== 'agenda' && !wide.matches ? 1 : 0) + (modalIsOpen() || isSelecting() ? 1 : 0);
     while (backDepth < want) history.pushState({ depth: ++backDepth }, '');
   }
   window.addEventListener('popstate', async () => {
@@ -2165,7 +2190,7 @@
     } else if (isSelecting()) {
       clearSelection();
       window.Tiempo.batch('cancel');
-    } else if (state.tab !== 'agenda') switchTab('agenda');
+    } else if (state.tab !== 'agenda' && !wide.matches) switchTab('agenda');
     else { history.back(); return; }
     armBack();
   });
@@ -2448,7 +2473,7 @@
     });
 
     document.getElementById('btnToday').addEventListener('click', () => {
-      if (state.tab !== 'agenda') { switchTab('agenda'); return; }
+      if (state.tab !== 'agenda' && !wide.matches) { switchTab('agenda'); return; }
       state.viewDate = null;
       scrollToToday();
       syncToday();
@@ -2458,7 +2483,7 @@
 
     document.getElementById('btnSearch').addEventListener('click', openSearchModal);
     document.getElementById('fabAdd').addEventListener('click', () => {
-      if (state.tab === 'agenda') openAddChooser(state.viewDate || todayYmd());
+      if (state.tab === 'agenda' || wide.matches) openAddChooser(state.viewDate || todayYmd());
       else if (state.tab === 'tasks') openTaskModal();
       else if (state.tab === 'time') window.Tiempo.newJob();
       else openNoteEditModal();
@@ -2504,6 +2529,20 @@
       scrollToToday('auto');
       // La fuente propia recoloca la lista al llegar: volver a hoy cuando ya está.
       if (document.fonts) document.fonts.ready.then(() => setTimeout(() => { if (state.tab === 'agenda') { scrollToToday('auto'); state.viewDate = null; } }, 150));
+    }
+
+    applyLayout();
+    const relayout = () => {
+      applyLayout();
+      switchTab(wide.matches ? state.module || 'tasks' : 'agenda');
+    };
+    wide.addEventListener('change', relayout);
+    if (wide.matches) {
+      relayout();
+      // Se repite cuando la fuente ya está puesta, para que hoy quede justo arriba.
+      const toToday = () => { scrollToToday('auto'); state.viewDate = null; syncToday(); };
+      toToday();
+      if (document.fonts) document.fonts.ready.then(() => setTimeout(toToday, 300));
     }
 
     registerServiceWorker();
