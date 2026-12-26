@@ -2545,6 +2545,17 @@
       if (document.fonts) document.fonts.ready.then(() => setTimeout(toToday, 300));
     }
 
+    // Accesos directos del icono (manifest.json): abren la ventana pedida.
+    const accion = new URLSearchParams(location.search).get('accion');
+    if (accion) {
+      history.replaceState(history.state, '', location.pathname); // que recargar no la repita
+      if (accion === 'evento') openAddChooser(todayYmd());
+      else if (accion === 'tarea') { switchTab('tasks'); openTaskModal(); }
+      else if (accion === 'nota') { switchTab('notes'); openNoteEditModal(); }
+      else if (accion === 'tiempo') { switchTab('time'); window.Tiempo.newJob(); }
+      armBack();
+    }
+
     registerServiceWorker();
 
     syncAll(false);

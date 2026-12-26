@@ -33,5 +33,55 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Nuevo evento",
+      "short_name": "Evento",
+      "url": "./index.html?accion=evento",
+      "icons": [
+        {
+          "src": "./atajo-evento.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Nueva tarea",
+      "short_name": "Tarea",
+      "url": "./index.html?accion=tarea",
+      "icons": [
+        {
+          "src": "./atajo-tarea.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Nueva nota",
+      "short_name": "Nota",
+      "url": "./index.html?accion=nota",
+      "icons": [
+        {
+          "src": "./atajo-nota.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Cronometrar",
+      "short_name": "Tiempo",
+      "url": "./index.html?accion=tiempo",
+      "icons": [
+        {
+          "src": "./atajo-tiempo.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }
