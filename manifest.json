@@ -41,9 +41,10 @@
       "url": "./index.html?accion=evento",
       "icons": [
         {
-          "src": "./atajo-evento.png",
+          "src": "./atajo2-evento.png",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/png",
+          "purpose": "maskable"
         }
       ]
     },
@@ -53,9 +54,10 @@
       "url": "./index.html?accion=tarea",
       "icons": [
         {
-          "src": "./atajo-tarea.png",
+          "src": "./atajo2-tarea.png",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/png",
+          "purpose": "maskable"
         }
       ]
     },
@@ -65,9 +67,10 @@
       "url": "./index.html?accion=nota",
       "icons": [
         {
-          "src": "./atajo-nota.png",
+          "src": "./atajo2-nota.png",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/png",
+          "purpose": "maskable"
         }
       ]
     },
@@ -77,9 +80,10 @@
       "url": "./index.html?accion=tiempo",
       "icons": [
         {
-          "src": "./atajo-tiempo.png",
+          "src": "./atajo2-tiempo.png",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/png",
+          "purpose": "maskable"
         }
       ]
     }
