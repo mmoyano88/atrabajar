@@ -3,6 +3,7 @@
 
   const STORAGE_CONFIG = 'agenda_mm_config_v1';
   const STORAGE_CACHE = 'agenda_mm_cache_v1';
+  const STORAGE_COLORS = 'agenda_mm_colors_v1'; // colores elegidos en este dispositivo
   const STORAGE_CALS = 'agenda_mm_visible_cals_v1';
 
   const WEEKDAYS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
@@ -958,7 +959,7 @@
         }
 
         return `
-          <button class="event-ref" style="--ev-color:${esc(ev.calendarColor || '#666')}" data-event-id="${esc(ev.id)}">
+          <button class="event-ref" style="--ev-color:${esc(calColor(ev) || '#666')}" data-event-id="${esc(ev.id)}">
             <span class="event-ref-dot"></span>
             <span class="event-ref-title">${esc(ev.title)}${totalDays > 1 ? ` (${dayIndex}/${totalDays})` : ''}</span>
             <span class="event-ref-time">${esc(ev.allDay ? '' : ev.startTime)}</span>
@@ -1326,7 +1327,7 @@
         <button class="icon-btn" data-close-modal aria-label="Cerrar">✕</button>
       </div>
       <div class="sheet-body">
-        <div style="border-left:3px solid ${esc(ev.calendarColor)};padding-left:12px">
+        <div style="border-left:3px solid ${esc(calColor(ev))};padding-left:12px">
           <div style="font-size:17px;font-weight:600">${esc(ev.title)}</div>
           <div style="color:var(--text-muted);font-size:13px;margin-top:4px">${esc(ev.startDate)}${ev.endDate > ev.startDate ? ' -> ' + esc(ev.endDate) : ''} · ${esc(timeStr)}</div>
         </div>
@@ -1341,7 +1342,64 @@
   }
 
   const LIST_COLORS = ['#e5706b', '#6fa8dc', '#8fbf7f', '#d9a441', '#b294d6'];
+  const PALETTE = ['#d50000', '#e67c73', '#f4511e', '#f6bf26', '#33b679', '#0b8043', '#039be5', '#3f51b5', '#7986cb', '#8e24aa', '#ad1457', '#616161'];
+  const colorPref = (key) => (loadJson(STORAGE_COLORS, {}) || {})[key];
+  const calColor = (ev) => colorPref(`cal:${ev.calendarId}`) || ev.calendarColor;
+
+  // Apartado "Colores" de Ajustes: calendarios de referencia y listas de tareas.
+  function colorSettings(body) {
+    const items = [
+      ...((state.data && state.data.calendars) || []).filter((c) => !c.isTarget)
+        .map((c) => ({ key: `cal:${c.id}`, name: c.name, color: () => colorPref(`cal:${c.id}`) || c.color })),
+      ...((state.data && state.data.taskLists) || [])
+        .map((l) => ({ key: `list:${l.id}`, name: l.title, color: () => listColor(l.id) })),
+    ];
+    if (!items.length) return;
+    const box = document.createElement('div');
+    box.className = 'color-prefs';
+    box.innerHTML = '<p>Colores (solo en este dispositivo)</p>';
+    items.forEach((item) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'color-item';
+      row.innerHTML = `<i></i><span>${esc(item.name)}</span><small>${item.key.startsWith('cal:') ? 'Calendario' : 'Lista'}</small>`;
+      const dots = document.createElement('div');
+      dots.className = 'color-dots';
+      dots.hidden = true;
+      const paint = () => { row.querySelector('i').style.background = item.color(); };
+      const pick = (hex) => {
+        const prefs = loadJson(STORAGE_COLORS, {}) || {};
+        if (hex) prefs[item.key] = hex; else delete prefs[item.key];
+        localStorage.setItem(STORAGE_COLORS, JSON.stringify(prefs));
+        paint();
+        dots.hidden = true;
+        renderActive();
+      };
+      PALETTE.forEach((hex) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'color-dot-btn';
+        b.style.background = hex;
+        b.setAttribute('aria-label', `Color ${hex}`);
+        b.onclick = () => pick(hex);
+        dots.appendChild(b);
+      });
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'chip';
+      reset.textContent = 'Original';
+      reset.onclick = () => pick('');
+      dots.appendChild(reset);
+      row.onclick = () => { dots.hidden = !dots.hidden; };
+      paint();
+      box.append(row, dots);
+    });
+    body.appendChild(box);
+  }
+
   function listColor(listId) {
+    const chosen = colorPref(`list:${listId}`);
+    if (chosen) return chosen;
     const i = (state.data.taskLists || []).findIndex((l) => l.id === listId);
     return LIST_COLORS[Math.max(i, 0) % LIST_COLORS.length];
   }
@@ -2322,6 +2380,7 @@
       }
       if (!footer.querySelector('button')) footer.remove();
     }
+    if (sheet.querySelector('#cfgUrl')) colorSettings(sheet.querySelector('.sheet-body'));
     const more = sheet.querySelector('details.details-box');
     if (more) {
       // Sin quitar el foco: así el teclado no se cierra y el toque no se pierde.

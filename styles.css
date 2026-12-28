@@ -1459,3 +1459,12 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
 /* ===== v39: los botones de la cabecera no se quedan marcados al tocarlos ===== */
 .app-header .icon-btn:hover, .app-header .icon-btn:focus { background:transparent; }
 .app-header .icon-btn:active { background:rgba(255,255,255,.18); }
+/* ===== v42: colores propios de calendarios y listas ===== */
+.color-prefs { margin-top:16px; }
+.color-prefs p { margin:0 0 4px; font-size:12px; color:var(--text-muted); }
+.color-item { display:flex; align-items:center; gap:12px; width:100%; min-height:48px; text-align:left; }
+.color-item i { width:16px; height:16px; border-radius:50%; flex:none; }
+.color-item span { flex:1; min-width:0; font-size:16px; }
+.color-item small { font-size:12px; color:var(--text-muted); }
+.color-prefs .color-dots { display:flex; align-items:center; margin:0 0 8px; }
+.color-prefs .color-dots[hidden] { display:none; }
