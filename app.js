@@ -165,7 +165,7 @@
           isTarget: false,
           canEdit: false,
           title: 'Evento familiar de referencia',
-          description: 'Calendario secundario en letra mas pequena y solo lectura.',
+          description: 'Calendario secundario en letra más pequeña y solo lectura.',
           location: '',
           allDay: false,
           startDate: t,
@@ -1409,7 +1409,7 @@
 
     let html = '';
     if (!pending.length && !completed.length) {
-      html = '<div class="empty-state">Esta lista esta vacia. Pulsa + para anadir una tarea.</div>';
+      html = '<div class="empty-state">Esta lista está vacía. Pulsa + para añadir una tarea.</div>';
     } else {
       groups.forEach((rows, due) => {
         html += rows.map((t) => `<div class="day-block task-day ${due && due < today ? 'is-overdue' : ''} ${due === today ? 'is-today' : ''}"><div class="day-gutter">${gutter(due)}</div><div class="day-body">${renderRow(t)}</div></div>`).join('');
@@ -2180,12 +2180,14 @@
   const modalIsOpen = () => !document.getElementById('modalBackdrop').classList.contains('hidden');
   const isSelecting = () => selection.size > 0 || window.Tiempo.selecting();
   function armBack() {
-    const want = (state.tab !== 'agenda' && !wide.matches ? 1 : 0) + (modalIsOpen() || isSelecting() ? 1 : 0);
+    const want = (state.tab !== 'agenda' && !wide.matches ? 1 : 0) + (modalIsOpen() || isSelecting() || askCancel ? 1 : 0);
     while (backDepth < want) history.pushState({ depth: ++backDepth }, '');
   }
   window.addEventListener('popstate', async () => {
     backDepth = Math.max(0, backDepth - 1);
-    if (modalIsOpen()) {
+    if (askCancel) {
+      askCancel();
+    } else if (modalIsOpen()) {
       if (!document.getElementById('ntBody') || (await ask('¿Cerrar sin guardar los cambios?'))) closeModal();
     } else if (isSelecting()) {
       clearSelection();
@@ -2280,6 +2282,7 @@
 
   // --- Modal helpers ---
   // Aviso de confirmación propio (sustituye al del navegador).
+  let askCancel = null; // cierra el aviso abierto (lo usa el botón atrás)
   function ask(text) {
     return new Promise((done) => {
       const box = document.createElement('div');
@@ -2287,11 +2290,13 @@
       box.innerHTML = '<div role="alertdialog" aria-modal="true"><p></p><div><button class="btn-secondary">Cancelar</button><button class="btn-primary">Aceptar</button></div></div>';
       box.querySelector('p').textContent = text;
       const [no, yes] = box.querySelectorAll('button');
-      const end = (v) => { box.remove(); done(v); };
+      const end = (v) => { askCancel = null; box.remove(); done(v); };
+      askCancel = () => end(false);
       no.onclick = () => end(false);
       yes.onclick = () => end(true);
       document.body.appendChild(box);
       no.focus();
+      armBack();
     });
   }
 
