@@ -1456,3 +1456,6 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
   #viewAgenda #dayList { padding-top:8px; }
 }
 @media (max-width:899px) { #viewAgenda .day-block { scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top) + 88px); } }
+/* ===== v39: los botones de la cabecera no se quedan marcados al tocarlos ===== */
+.app-header .icon-btn:hover, .app-header .icon-btn:focus { background:transparent; }
+.app-header .icon-btn:active { background:rgba(255,255,255,.18); }

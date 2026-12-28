@@ -17,7 +17,7 @@
  * borran las cachés propias (prefijo "atrabajar-" y la antigua
  * "agenda-multimedia-v1"), nunca las de otras apps.
  */
-const VERSION = 'atrabajar-v38';
+const VERSION = 'atrabajar-v40';
 const CACHE_PREFIX = 'atrabajar-';
 const LEGACY_CACHES = ['agenda-multimedia-v1'];
 
@@ -30,13 +30,13 @@ const APP_SHELL = [
   './manifest.json',
   './icon.svg',
   './google-sans-flex.woff2',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-512-maskable.png',
-  './atajo2-evento.png',
-  './atajo2-tarea.png',
-  './atajo2-nota.png',
-  './atajo2-tiempo.png',
+  './icono2-192.png',
+  './icono2-512.png',
+  './icono2-512-maskable.png',
+  './atajo3-evento.png',
+  './atajo3-tarea.png',
+  './atajo3-nota.png',
+  './atajo3-tiempo.png',
 ];
 
 self.addEventListener('install', (event) => {
