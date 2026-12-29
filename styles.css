@@ -1510,3 +1510,18 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
   .task-item:hover, .note-card:hover, .proj:hover { filter:brightness(.97); }
 }
 @media (prefers-reduced-motion:reduce) { .sheet, .ghost { animation-duration:1ms !important; } }
+/* ===== v45: degradados verticales, mes como la tira de semana y más aire ===== */
+#fadeTop, #fadeBottom { position:fixed; left:0; right:0; pointer-events:none; z-index:5; }
+#fadeTop { height:14px; background:linear-gradient(var(--bg),transparent); }
+#fadeBottom { height:40px; background:linear-gradient(transparent,var(--bg)); }
+#fadeTop[hidden], #fadeBottom[hidden] { display:none; }
+.fade-b { -webkit-mask-image:linear-gradient(#000 calc(100% - 40px),transparent); mask-image:linear-gradient(#000 calc(100% - 40px),transparent); }
+.fade-t { -webkit-mask-image:linear-gradient(transparent,#000 24px); mask-image:linear-gradient(transparent,#000 24px); }
+.fade-t.fade-b { -webkit-mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 40px),transparent); mask-image:linear-gradient(transparent,#000 24px,#000 calc(100% - 40px),transparent); }
+@media (min-width:900px) {
+  body.is-wide :has(> #viewAgenda) { column-gap:32px; }
+  .side-grid button.is-today { background:transparent; color:inherit; box-shadow:inset 0 0 0 1.5px var(--head); }
+  .side-grid button.is-view, .side-grid button.is-view:hover { background:var(--head); color:#fff; font-weight:600; box-shadow:none; }
+  .side-grid button.is-today.has::after { background:var(--text-muted); }
+  .side-grid button.is-view.has::after { background:#fff; }
+}

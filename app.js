@@ -892,6 +892,7 @@
       cells += `<button type="button" data-day="${d}" class="${d === today ? 'is-today' : ''}${busy.has(d) ? ' has' : ''}">${n}</button>`;
     }
     side.innerHTML = `<div class="side-card"><div class="side-month"><button type="button" data-month="-1" aria-label="Mes anterior">‹</button><strong>${name}</strong><button type="button" data-month="1" aria-label="Mes siguiente">›</button></div><div class="side-grid">${cells}</div></div>`;
+    side.querySelector(`[data-day="${state.viewDate || today}"]`)?.classList.add('is-view');
   }
 
   async function goToDay(date) {
@@ -903,6 +904,33 @@
       block = document.getElementById(`day-${date}`);
     }
     if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Degradado arriba y abajo cuando queda contenido por ver (página y zonas con scroll propio).
+  const COLUMNS = '#modBody, .sheet-body, .side-tasks';
+  function fadeEdges() {
+    let top = document.getElementById('fadeTop');
+    if (!top) {
+      top = document.createElement('div');
+      top.id = 'fadeTop';
+      const low = document.createElement('div');
+      low.id = 'fadeBottom';
+      document.body.append(top, low);
+    }
+    const low = document.getElementById('fadeBottom');
+    const header = document.querySelector('.app-header').getBoundingClientRect().bottom;
+    const strip = document.querySelector('#viewAgenda.is-active .week-strip');
+    top.style.top = `${strip && strip.offsetParent ? strip.getBoundingClientRect().bottom : header}px`;
+    top.hidden = window.scrollY < 4;
+    const nav = document.querySelector('.bottom-nav');
+    const navTop = nav && nav.offsetParent !== null && getComputedStyle(nav).display !== 'none' && !wide.matches ? nav.getBoundingClientRect().top : window.innerHeight;
+    low.style.bottom = `${window.innerHeight - navTop}px`;
+    low.hidden = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+    document.querySelectorAll(COLUMNS).forEach((el) => {
+      const max = el.scrollHeight - el.clientHeight;
+      el.classList.toggle('fade-t', el.scrollTop > 2);
+      el.classList.toggle('fade-b', max > 2 && el.scrollTop < max - 2);
+    });
   }
 
   // Filas deslizantes: degradado en el borde donde queda contenido, y rueda del ratón.
@@ -919,10 +947,11 @@
     const later = () => {
       if (queued) return;
       queued = true;
-      requestAnimationFrame(() => { queued = false; fadeRows(); });
+      requestAnimationFrame(() => { queued = false; fadeRows(); fadeEdges(); });
     };
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('scroll', later, true);
+    window.addEventListener('scroll', later, { passive: true });
     document.addEventListener('click', later, true);
     window.addEventListener('resize', later);
     if (document.fonts) document.fonts.ready.then(later);
@@ -1080,7 +1109,18 @@
 
   // El recuadro de la tira sigue al dia que se esta viendo en la agenda.
   // "hoy" solo asoma en Agenda cuando se está viendo otro día.
+  function syncMonth() {
+    if (!wide.matches) return;
+    const date = state.viewDate || todayYmd();
+    if (state.sideSeen !== date) {
+      state.sideSeen = date;
+      if (`${date.slice(0, 7)}-01` !== state.sideMonth) { state.sideMonth = `${date.slice(0, 7)}-01`; renderSide(); }
+    }
+    document.querySelectorAll('#agendaSide [data-day]').forEach((b) => b.classList.toggle('is-view', b.dataset.day === date));
+  }
+
   function syncToday() {
+    syncMonth();
     const away = (state.tab === 'agenda' || wide.matches) && !!state.viewDate && state.viewDate !== todayYmd();
     document.getElementById('btnToday').classList.toggle('is-away', away);
   }
