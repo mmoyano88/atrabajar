@@ -1468,3 +1468,18 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
 .color-item small { font-size:12px; color:var(--text-muted); }
 .color-prefs .color-dots { display:flex; align-items:center; margin:0 0 8px; }
 .color-prefs .color-dots[hidden] { display:none; }
+/* ===== v43: hoy se distingue en claro, con un tono por cada color de énfasis ===== */
+:root:not([data-theme="dark"])[data-accent="rojo"] { --today:#f9d3d6; }
+:root:not([data-theme="dark"])[data-accent="azul"] { --today:#c6e0ff; }
+:root:not([data-theme="dark"])[data-accent="verde"] { --today:#cbebd5; }
+:root:not([data-theme="dark"])[data-accent="naranja"] { --today:#fcdcbc; }
+:root:not([data-theme="dark"])[data-accent="morado"] { --today:#e4d8fa; }
+:root:not([data-theme="dark"])[data-accent="amarillo"] { --today:#f6e8ae; }
+/* Pantallas muy grandes: el contenido no pasa de 1400 px y deja márgenes a los lados */
+@media (min-width:900px) {
+  :root { --wrap:min(100vw, 1400px); --side:calc((100vw - var(--wrap)) / 2); --col:max(320px, calc((var(--wrap) - 48px) / 3)); }
+  body.is-wide :has(> #viewAgenda) { max-width:var(--wrap); margin-left:auto; margin-right:auto; box-sizing:border-box; }
+  body.is-wide .app-header { padding-left:calc(var(--side) + 16px); padding-right:calc(var(--side) + 8px); }
+  body.is-wide .fab, body.is-wide .fab-today { right:calc(var(--side) + var(--col) + 40px); }
+  body.is-wide .sheet:not(:has(#globalSearch)) { margin-right:var(--side); width:calc(var(--col) + 16px); min-width:400px; }
+}

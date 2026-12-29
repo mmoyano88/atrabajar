@@ -4,6 +4,8 @@
   const STORAGE_CONFIG = 'agenda_mm_config_v1';
   const STORAGE_CACHE = 'agenda_mm_cache_v1';
   const STORAGE_COLORS = 'agenda_mm_colors_v1'; // colores elegidos en este dispositivo
+  const STORAGE_COLORS_PENDING = 'agenda_mm_colors_pending_v1';
+  const STORAGE_COLORS_SYNCED = 'agenda_mm_colors_synced_v1';
   const STORAGE_CALS = 'agenda_mm_visible_cals_v1';
 
   const WEEKDAYS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
@@ -626,6 +628,7 @@
 
     state.isDemo = false;
     state.isSyncing = true;
+    syncColors();
     updateStatus();
     try {
       // Lo pendiente de guardar sale primero (si hay conexión).
@@ -1346,6 +1349,28 @@
   const colorPref = (key) => (loadJson(STORAGE_COLORS, {}) || {})[key];
   const calColor = (ev) => colorPref(`cal:${ev.calendarId}`) || ev.calendarColor;
 
+  // Los colores se comparten entre dispositivos a través de Apps Script.
+  async function syncColors() {
+    if (!state.config.apiUrl || !state.config.token) return;
+    const sent = loadJson(STORAGE_COLORS_PENDING, {}) || {};
+    const payload = { changes: sent };
+    // La primera vez, lo elegido aquí solo rellena lo que no esté ya guardado.
+    if (!localStorage.getItem(STORAGE_COLORS_SYNCED)) payload.defaults = loadJson(STORAGE_COLORS, {}) || {};
+    try {
+      const map = (await apiCall('colors', payload)) || {};
+      const pending = loadJson(STORAGE_COLORS_PENDING, {}) || {};
+      Object.keys(sent).forEach((k) => { if (pending[k] === sent[k]) delete pending[k]; });
+      Object.keys(pending).forEach((k) => { if (pending[k]) map[k] = pending[k]; else delete map[k]; });
+      const changed = localStorage.getItem(STORAGE_COLORS) !== JSON.stringify(map);
+      localStorage.setItem(STORAGE_COLORS_PENDING, JSON.stringify(pending));
+      localStorage.setItem(STORAGE_COLORS, JSON.stringify(map));
+      localStorage.setItem(STORAGE_COLORS_SYNCED, '1');
+      if (changed) renderActive();
+    } catch (err) {
+      // Sin conexión o con el Code.gs anterior: se quedan aquí y se reintenta al sincronizar.
+    }
+  }
+
   // Apartado "Colores" de Ajustes: calendarios de referencia y listas de tareas.
   function colorSettings(body) {
     const items = [
@@ -1357,7 +1382,7 @@
     if (!items.length) return;
     const box = document.createElement('div');
     box.className = 'color-prefs';
-    box.innerHTML = '<p>Colores (solo en este dispositivo)</p>';
+    box.innerHTML = '<p>Colores</p>';
     items.forEach((item) => {
       const row = document.createElement('button');
       row.type = 'button';
@@ -1371,9 +1396,13 @@
         const prefs = loadJson(STORAGE_COLORS, {}) || {};
         if (hex) prefs[item.key] = hex; else delete prefs[item.key];
         localStorage.setItem(STORAGE_COLORS, JSON.stringify(prefs));
+        const pending = loadJson(STORAGE_COLORS_PENDING, {}) || {};
+        pending[item.key] = hex;
+        localStorage.setItem(STORAGE_COLORS_PENDING, JSON.stringify(pending));
         paint();
         dots.hidden = true;
         renderActive();
+        syncColors();
       };
       PALETTE.forEach((hex) => {
         const b = document.createElement('button');
