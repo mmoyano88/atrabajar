@@ -1483,3 +1483,30 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
   body.is-wide .fab, body.is-wide .fab-today { right:calc(var(--side) + var(--col) + 40px); }
   body.is-wide .sheet:not(:has(#globalSearch)) { margin-right:var(--side); width:calc(var(--col) + 16px); min-width:400px; }
 }
+/* ===== v44: escritorio con el mismo lenguaje que Android ===== */
+.fade-r { -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent); mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent); }
+.fade-l { -webkit-mask-image:linear-gradient(90deg,transparent,#000 48px); mask-image:linear-gradient(90deg,transparent,#000 48px); }
+.fade-l.fade-r { -webkit-mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent); mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent); }
+@media (min-width:900px) {
+  body.is-wide #viewAgenda .day-block { margin:0 0 8px; border-radius:16px; padding-left:8px; padding-right:12px; gap:0; }
+  body.is-wide #modTabs { gap:4px; padding:4px; border-radius:28px; background:var(--chrome); }
+  body.is-wide #modTabs button[data-mod] { flex:1; height:44px; padding:0; border-radius:22px; display:flex; align-items:center; justify-content:center; }
+  body.is-wide #modTabs button svg { width:26px; height:26px; }
+  body.is-wide #modTabs #modAdd { flex:none; width:44px; height:44px; margin-left:4px; }
+  .side-grid button { position:relative; }
+  .side-grid button.has::after { content:''; position:absolute; left:50%; bottom:2px; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:var(--text-muted); }
+  .side-grid button.is-today.has::after { background:#fff; }
+  .modal-backdrop:not(:has(#globalSearch)) { background:rgba(0,0,0,.35); padding:12px; }
+  body.is-wide .sheet:not(:has(#globalSearch)) { height:calc(100dvh - 24px); max-height:calc(100dvh - 24px); border-radius:24px; overflow-x:hidden; box-shadow:0 8px 32px rgba(0,0,0,.25); animation:panel-in .22s ease-out; }
+  .modal-backdrop.ghost { pointer-events:none; z-index:60; animation:ghost-fade .2s ease-in forwards; }
+  body.is-wide .ghost .sheet:not(:has(#globalSearch)) { animation:panel-out .2s ease-in forwards; }
+  #modBody, html:has(body.is-wide) { scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
+}
+@keyframes panel-in { from { transform:translateX(calc(100% + var(--side, 0px) + 24px)); } }
+@keyframes panel-out { to { transform:translateX(calc(100% + var(--side, 0px) + 24px)); } }
+@keyframes ghost-fade { to { background:rgba(0,0,0,0); } }
+@media (min-width:900px) and (hover:hover) {
+  .event-card:hover, .event-ref:hover, .day-task:hover, .side-grid button:not(.is-today):hover, #modTabs button:not(.is-active):hover { background:var(--surface-hover); }
+  .task-item:hover, .note-card:hover, .proj:hover { filter:brightness(.97); }
+}
+@media (prefers-reduced-motion:reduce) { .sheet, .ghost { animation-duration:1ms !important; } }

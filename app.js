@@ -816,6 +816,15 @@
         else openNoteEditModal();
       });
       bindSide(col.querySelector('#agendaSide'));
+      Object.entries(MODULES).forEach(([k, v]) => {
+        const icon = document.querySelector(`.nav-item[data-tab="${k}"] svg`);
+        const b = col.querySelector(`[data-mod="${k}"]`);
+        if (!icon) return;
+        b.textContent = '';
+        b.appendChild(icon.cloneNode(true));
+        b.title = v;
+        b.setAttribute('aria-label', v);
+      });
     }
     const host = wide.matches ? col.querySelector('#modBody') : main;
     ['viewTasks', 'viewNotes', 'viewTime'].forEach((id) => host.appendChild(document.getElementById(id)));
@@ -874,11 +883,69 @@
     const name = `${month[0].toUpperCase()}${month.slice(1)} ${first.getFullYear()}`;
     let cells = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<span>${d}</span>`).join('');
     cells += '<i></i>'.repeat((first.getDay() + 6) % 7);
+    const busy = new Set([
+      ...((state.data && state.data.events) || []).map((ev) => ev.startDate),
+      ...Object.values((state.data && state.data.tasksByList) || {}).flat().filter((t) => !t.completed && t.due).map((t) => t.due),
+    ]);
     for (let n = 1; n <= total; n++) {
       const d = `${state.sideMonth.slice(0, 8)}${String(n).padStart(2, '0')}`;
-      cells += `<button type="button" data-day="${d}" class="${d === today ? 'is-today' : ''}">${n}</button>`;
+      cells += `<button type="button" data-day="${d}" class="${d === today ? 'is-today' : ''}${busy.has(d) ? ' has' : ''}">${n}</button>`;
     }
     side.innerHTML = `<div class="side-card"><div class="side-month"><button type="button" data-month="-1" aria-label="Mes anterior">‹</button><strong>${name}</strong><button type="button" data-month="1" aria-label="Mes siguiente">›</button></div><div class="side-grid">${cells}</div></div>`;
+  }
+
+  async function goToDay(date) {
+    let block = document.getElementById(`day-${date}`);
+    if (!block) {
+      if (date < state.rangeStart) state.rangeStart = addDays(date, -7);
+      if (date > state.rangeEnd) state.rangeEnd = addDays(date, 14);
+      await refreshEventsOnly();
+      block = document.getElementById(`day-${date}`);
+    }
+    if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Filas deslizantes: degradado en el borde donde queda contenido, y rueda del ratón.
+  const ROWS = '.chip-row, .color-dots, .md-toolbar, .run-actions';
+  function fadeRows() {
+    document.querySelectorAll(ROWS).forEach((row) => {
+      const max = row.scrollWidth - row.clientWidth;
+      row.classList.toggle('fade-l', row.scrollLeft > 2);
+      row.classList.toggle('fade-r', max > 2 && row.scrollLeft < max - 2);
+    });
+  }
+  function setupDesktop() {
+    let queued = false;
+    const later = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; fadeRows(); });
+    };
+    new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('scroll', later, true);
+    document.addEventListener('click', later, true);
+    window.addEventListener('resize', later);
+    if (document.fonts) document.fonts.ready.then(later);
+    later();
+    document.addEventListener('wheel', (e) => {
+      const row = e.target.closest && e.target.closest(ROWS);
+      if (!row || row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      row.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        if (askCancel) askCancel();
+        else if (modalIsOpen()) document.querySelector('#modalSheet [data-close-modal]')?.click();
+        return;
+      }
+      if (modalIsOpen() || askCancel || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if (key === 'n') { e.preventDefault(); document.getElementById('fabAdd').click(); }
+      else if (key === 'h') { state.viewDate = null; scrollToToday(); }
+      else if (key === '/') { e.preventDefault(); document.getElementById('btnSearch').click(); }
+    });
   }
 
   function bindSide(side) {
@@ -891,8 +958,7 @@
         state.sideMonth = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}-01`;
         renderSide();
       } else if (b.dataset.day) {
-        const day = document.getElementById(`day-${b.dataset.day}`);
-        if (day) day.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        goToDay(b.dataset.day);
       }
     });
   }
@@ -2519,6 +2585,15 @@
   }
 
   function closeModal() {
+    const back = document.getElementById('modalBackdrop');
+    if (wide.matches && !back.classList.contains('hidden') && !back.querySelector('#globalSearch')) {
+      const ghost = back.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+      ghost.classList.add('ghost');
+      document.body.appendChild(ghost);
+      setTimeout(() => ghost.remove(), 220);
+    }
     document.getElementById('modalBackdrop').classList.add('hidden');
     document.getElementById('modalSheet').innerHTML = '';
   }
@@ -2624,6 +2699,7 @@
       if (document.fonts) document.fonts.ready.then(() => setTimeout(() => { if (state.tab === 'agenda') { scrollToToday('auto'); state.viewDate = null; } }, 150));
     }
 
+    setupDesktop();
     applyLayout();
     const relayout = () => {
       applyLayout();
