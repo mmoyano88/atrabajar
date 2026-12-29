@@ -1525,3 +1525,17 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
   .side-grid button.is-today.has::after { background:var(--text-muted); }
   .side-grid button.is-view.has::after { background:#fff; }
 }
+/* ===== v46: secciones como títulos, mes como la tira semanal y ventanas sin oscurecer ===== */
+@media (min-width:900px) {
+  body.is-wide #modTabs { gap:20px; padding:0 8px; border-radius:0; background:transparent; align-items:center; }
+  body.is-wide #modTabs button[data-mod] { flex:none; height:44px; padding:0; border-radius:0; background:transparent; color:var(--text-muted); font-size:16px; font-weight:400; }
+  body.is-wide #modTabs button[data-mod].is-active { color:var(--text); font-size:22px; font-weight:600; }
+  body.is-wide #modTabs button[data-mod]:hover { background:transparent; color:var(--text); }
+  body.is-wide #modTabs #modAdd { width:40px; height:40px; margin-left:auto; background:var(--head); color:#fff; }
+  body.is-wide #modTabs #modAdd:hover { background:var(--head); filter:brightness(1.1); }
+  body.is-wide #agendaSide .side-card { background:var(--chrome); }
+  .modal-backdrop:not(:has(#globalSearch)) { background:transparent; }
+  body.is-wide #dayList .day-block { cursor:pointer; }
+  body.is-wide #dayList .day-block.drop { background:var(--today); }
+  .task-item[draggable="true"], .day-task[draggable="true"] { cursor:grab; }
+}

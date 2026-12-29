@@ -797,6 +797,7 @@
   // --- Navegacion ---
   // Pantalla ancha (tablet en horizontal o PC): agenda fija y módulo a la derecha.
   const wide = window.matchMedia('(min-width:900px)');
+  const withMouse = window.matchMedia('(hover:hover) and (pointer:fine)').matches; // PC con ratón
   const MODULES = { tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
 
   function applyLayout() {
@@ -816,15 +817,6 @@
         else openNoteEditModal();
       });
       bindSide(col.querySelector('#agendaSide'));
-      Object.entries(MODULES).forEach(([k, v]) => {
-        const icon = document.querySelector(`.nav-item[data-tab="${k}"] svg`);
-        const b = col.querySelector(`[data-mod="${k}"]`);
-        if (!icon) return;
-        b.textContent = '';
-        b.appendChild(icon.cloneNode(true));
-        b.title = v;
-        b.setAttribute('aria-label', v);
-      });
     }
     const host = wide.matches ? col.querySelector('#modBody') : main;
     ['viewTasks', 'viewNotes', 'viewTime'].forEach((id) => host.appendChild(document.getElementById(id)));
@@ -1066,7 +1058,7 @@
       // Todo el día y notas arriba; despues manana (antes de las 14:00) y tarde.
       const half = (x) => (x.ev.allDay || (x.dayIndex > 1) ? 0 : ((x.ev.startTime || '') < '14:00' ? 1 : 2));
       const part = (h) => list.filter((x) => half(x) === h).map(renderEv).join('');
-      const tasksHtml = dayTasks.map((t) => `<div class="day-task" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
+      const tasksHtml = dayTasks.map((t) => `<div class="day-task" draggable="${withMouse}" style="--list:${listColor(t.taskListId)}"><button class="task-check" data-agenda-check="${esc(t.id)}" aria-label="Completar"></button><button class="day-task-title" data-agenda-task="${esc(t.id)}">${esc(t.title)}${syncMark('task', t.id)}</button></div>`).join('');
       const alt = Math.abs(daysBetween('2026-01-01', d)) % 2 ? 'is-alt' : '';
 
       const dt = parseYmd(d);
@@ -1585,7 +1577,7 @@
     };
 
     const renderRow = (t) => `
-      <div class="task-item ${t.completed ? 'is-completed' : ''}" data-id="${esc(t.id)}" style="--list:${listColor(t.taskListId)}">
+      <div draggable="${withMouse}" class="task-item ${t.completed ? 'is-completed' : ''}" data-id="${esc(t.id)}" style="--list:${listColor(t.taskListId)}">
         <button class="task-check ${t.completed ? 'is-checked' : ''}" data-toggle-task="${esc(t.id)}" aria-label="Completar">
           ${t.completed ? '✓' : ''}
         </button>
@@ -2174,6 +2166,52 @@
     queueUpdate('note', null, local, before, 'updateNote', payload);
   }
 
+  // PC: pulsar en un hueco de un día crea un evento; arrastrar una tarea a un día le pone esa fecha.
+  function setupDayActions() {
+    const dayOf = (e) => e.target.closest && e.target.closest('#dayList .day-block');
+    const clear = () => document.querySelectorAll('.day-block.drop').forEach((d) => d.classList.remove('drop'));
+    let dragged = '';
+    document.addEventListener('click', (e) => {
+      const day = dayOf(e);
+      if (!wide.matches || !day || modalIsOpen() || isSelecting()) return;
+      if (e.target.closest('button, a, input, .event-card, .event-ref, .day-task')) return;
+      openEventModal({ startDate: day.id.slice(4) });
+    });
+    document.addEventListener('dragstart', (e) => {
+      const item = e.target.closest && e.target.closest('.task-item, .day-task');
+      if (!item) return;
+      dragged = item.dataset.id || item.querySelector('[data-agenda-check]')?.dataset.agendaCheck || '';
+      e.dataTransfer.setData('text/plain', dragged);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    document.addEventListener('dragover', (e) => {
+      const day = dragged && dayOf(e);
+      if (!day) return;
+      e.preventDefault();
+      if (!day.classList.contains('drop')) { clear(); day.classList.add('drop'); }
+    });
+    document.addEventListener('drop', (e) => {
+      const day = dragged && dayOf(e);
+      if (!day) return;
+      e.preventDefault();
+      moveTask(dragged, day.id.slice(4));
+    });
+    document.addEventListener('dragend', () => { dragged = ''; clear(); });
+  }
+
+  function moveTask(id, due) {
+    const lists = (state.data && state.data.tasksByList) || {};
+    const listId = Object.keys(lists).find((k) => lists[k].some((t) => t.id === id));
+    const t = listId && lists[listId].find((x) => x.id === id);
+    if (!t || t.due === due) return;
+    if (state.isDemo) t.due = due;
+    else queueUpdate('task', listId, Object.assign({}, t, { due }), clone(t), 'updateTask',
+      { id: t.id, taskListId: listId, title: t.title, due, notes: t.notes || '' });
+    renderActive();
+    const [, m, d] = due.split('-');
+    toast(`Tarea movida al ${Number(d)}/${Number(m)}`);
+  }
+
   function setDue(due) {
     selectedTasks().forEach(({ t, listId }) => {
       if (state.isDemo) { t.due = due; return; }
@@ -2740,6 +2778,7 @@
     }
 
     setupDesktop();
+    setupDayActions();
     applyLayout();
     const relayout = () => {
       applyLayout();
