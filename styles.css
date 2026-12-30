@@ -1539,3 +1539,13 @@ html:has(body.is-wide) { scroll-padding-top:calc(var(--header-h) + 8px); }
   body.is-wide #dayList .day-block.drop { background:var(--today); }
   .task-item[draggable="true"], .day-task[draggable="true"] { cursor:grab; }
 }
+/* ===== v47: deslizar entre pantallas en el móvil ===== */
+@media (max-width:899px) {
+  body { overscroll-behavior-x:none; }
+  :has(> #viewAgenda) { overflow-x:clip; }
+  .slide-next { animation:slide-next .22s ease-out; }
+  .slide-prev { animation:slide-prev .22s ease-out; }
+}
+@keyframes slide-next { from { transform:translateX(35%); opacity:0; } }
+@keyframes slide-prev { from { transform:translateX(-35%); opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .slide-next, .slide-prev { animation:none; } }

@@ -823,12 +823,50 @@
     document.body.classList.toggle('is-wide', wide.matches);
   }
 
+  // Móvil: la pantalla nueva entra por el lado que le toca según el menú de abajo.
+  const tabOrder = () => Array.from(document.querySelectorAll('.nav-item[data-tab]')).map((b) => b.dataset.tab);
+  function slideIn(from, to) {
+    if (wide.matches || from === to) return;
+    const order = tabOrder();
+    const id = { agenda: 'viewAgenda', tasks: 'viewTasks', time: 'viewTime', notes: 'viewNotes' }[to];
+    const view = document.getElementById(id);
+    const cls = order.indexOf(to) > order.indexOf(from) ? 'slide-next' : 'slide-prev';
+    view.classList.remove('slide-next', 'slide-prev');
+    void view.offsetWidth;
+    view.classList.add(cls);
+    view.addEventListener('animationend', () => view.classList.remove(cls), { once: true });
+  }
+
+  function setupSwipe() {
+    let start = null;
+    document.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      const blocked = wide.matches || e.touches.length > 1 || modalIsOpen() || askCancel || isSelecting()
+        || e.target.closest(`${ROWS}, input, textarea, select, pre, .week-strip, .bottom-nav, .app-header`);
+      start = blocked ? null : { x: t.clientX, y: t.clientY, at: Date.now() };
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (!start || isSelecting() || modalIsOpen()) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      const quick = Date.now() - start.at < 600;
+      start = null;
+      if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+      const order = tabOrder();
+      const next = order[order.indexOf(state.tab) + (dx < 0 ? 1 : -1)];
+      if (next) document.querySelector(`.nav-item[data-tab="${next}"]`).click();
+    }, { passive: true });
+  }
+
   function switchTab(tab) {
+    const previous = state.tab;
     if (wide.matches) {
       if (tab === 'agenda') tab = state.module || 'tasks';
       state.module = tab;
     }
     state.tab = tab;
+    requestAnimationFrame(() => slideIn(previous, tab));
     clearSelection();
     const titles = { agenda: 'Agenda', tasks: 'Tareas', notes: 'Notas', time: 'Tiempo' };
     document.getElementById('headerTitle').textContent = titles[tab] || 'Agenda';
@@ -2779,6 +2817,7 @@
 
     setupDesktop();
     setupDayActions();
+    setupSwipe();
     applyLayout();
     const relayout = () => {
       applyLayout();
